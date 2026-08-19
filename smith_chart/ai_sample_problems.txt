@@ -1,0 +1,105 @@
+=========================================================
+SMITH CHART.IO AI - 20 SAMPLE PROBLEMS 
+=========================================================
+Copy and paste the entire problem block (or exact sentences!) directly into the AI Assistant Panel. 
+The Natural Language Processing (NLP) engine is trained to extract ZL, Z0, and the matched type 
+(Single Stub / Double Stub) to automatically configure your Smith Chart workspace, 
+OR functionally analyze the exact theoretical values against manual manual calculations!
+
+---------------------------------------------------------
+CATEGORY A: ANALYTICAL THEORY (SWR, ADMITTANCE, DISTANCES)
+(The AI functions as a mathematical LLM to solve these)
+---------------------------------------------------------
+Problem 1:
+Determine the SWR, Load admittance, and distance to the first voltage minimum for a transmission line. 
+Given: Z0 = 50 Ω, load ZL = 100 + j50.
+
+Problem 2:
+Calculate the SWR and Reflection Coefficient of a load ZL = 25 - j75 attached to a characteristic impedance of 75 Ω.
+
+Problem 3:
+Determine the following:
+a) Standing Wave Ratio (SWR)
+b) Load admittance
+c) Distance between load and the first voltage maximum
+For a transmission line with Z0 = 300 Ω and load ZL = 175 + j207 Ω.
+
+Problem 4:
+Calculate the Admittance and SWR for a purely resistive load. 
+Given: ZL = 150 + j0, and Z0 = 50 Ω.
+
+Problem 5:
+Determine the exact Voltage Standing Wave Ratio (VSWR) and reflection coefficient for a standard antenna. 
+Given ZL = 73 + j42 connected to Z0 = 50 Ω.
+
+Problem 6:
+Calculate the SWR and Admittance for a mismatched load.
+Given line characteristic impedance = 100 Ω, matching to ZL = 10 - j10 Ω.
+
+
+---------------------------------------------------------
+CATEGORY B: SINGLE STUB MATCHING
+(The AI recognizes "Single Stub" and isolates ZL & Z0)
+---------------------------------------------------------
+Problem 7:
+Single Stub Matching
+Determine the stub length and the distance of the stub from the load.
+Given: ZL = 50 - j100 Ω to be matched to a 75 Ω transmission line using a short-circuited stub.
+
+Problem 8:
+Design a single stub matching network. Match a load of ZL = 100 + j100 Ω to a 50 Ω line.
+
+Problem 9:
+Single Stub Matching
+A high impedance load ZL = 200 + j150 Ω needs to be matched. 
+Determine the transmission line lengths for matching it to a 50 Ω line.
+
+Problem 10:
+Single Stub Matching
+Match an antenna with an impedance of ZL = 73 + j42 Ω to a characteristic impedance Z0 = 50 Ω using a stub.
+
+Problem 11:
+Single Stub Matching
+A capacitive load ZL = 10 - j50 Ω is connected to a 50 Ω line. Provide a single stub matching solution.
+
+Problem 12:
+Design a single stub match for ZL = 25 + j25 Ω to a 50 Ω system. 
+Identify the lengths required to establish a perfect match.
+
+Problem 13:
+Single Stub Matching
+Match ZL = 80 - j40 Ω to a 100 Ω characteristic impedance line.
+
+Problem 14:
+Single Stub Matching
+Given: ZL = 120 + j60 Ω, match this to a 75 Ω line.
+
+
+---------------------------------------------------------
+CATEGORY C: DOUBLE STUB MATCHING
+(The AI recognizes "Double Stub" and prepares the proper dual-stub transmission network)
+---------------------------------------------------------
+Problem 15:
+Double Stub Matching
+Using double stub matching, match a complex load ZL = 18.75 + j56.25 Ω to a line with characteristic impedance Z0 = 75 Ω.
+
+Problem 16:
+Double Stub Matching
+Match a load of ZL = 60 - j80 Ω to a 50 Ω line using double stub matching with λ/8 spacing.
+
+Problem 17:
+Double Stub Matching
+Find the required stub lengths to match a highly mismatched load ZL = 10 + j10 Ω to a 50 Ω transmission line using double stubs.
+
+Problem 18:
+Double Stub Matching
+Match ZL = 150 - j200 Ω to a line with Z0 = 300 Ω.
+
+Problem 19:
+Double Stub Matching
+A microstrip patch antenna has an input impedance ZL = 50 + j50 Ω. 
+Match it to a 50 Ω characteristic impedance system using double stub tuning.
+
+Problem 20:
+Double Stub Matching
+Given ZL = 30 + j40 Ω and Z0 = 50 Ω. Use a double stub matching network.

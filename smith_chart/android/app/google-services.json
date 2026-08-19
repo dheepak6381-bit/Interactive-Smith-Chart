@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "421410216270",
+    "project_id": "smith-chart-90050",
+    "storage_bucket": "smith-chart-90050.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:421410216270:android:3d6beb13d74dd5e6d8661f",
+        "android_client_info": {
+          "package_name": "akatsuki.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDgaLGLArWbNvg7v4xENPhHYJ0khYMHOmc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

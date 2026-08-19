@@ -1,0 +1,87 @@
+SMITH CHART.IO AI ASSISTANT - COMMANDS & QUESTIONS LIST
+
+============================================
+1. MATCHING LAB PROBLEMS (NLP PARSING)
+============================================
+You can directly paste full lab questions into the AI. It will extract ZL, Z0, and the matching requirement (Single/Double stub).
+Example questions:
+- "Single Stub Matching Determine the stub length and the distance of the stub from the load. Given: ZL=50-j100 Ω to be matched to a 75 Ω transmission line using a short-circuited stub."
+- "Double Stub Matching Using double stub matching, match a complex load ZL=18.75+j56.25 Ω to a line with characteristic impedance Z0=75 Ω. Determine the stub lengths assuming λ/4 spacing between the stubs."
+
+============================================
+2. INTERACTIVE PRACTICE EXERCISES
+============================================
+Ask the AI to generate a matching challenge for you:
+- "give me a sum"
+- "practice"
+- "sample exercise"
+
+============================================
+3. DIRECT COMMANDS (BUILDING ELEMENTS)
+============================================
+Use these short commands to instantly drop parts onto your Smith Chart:
+- "Add load 50"
+- "Add load 50+j20"
+- "Add transmission line 0.25"
+- "Add short stub 0.15"
+- "Add open stub 0.1"
+- "Add series capacitor 1e-12"
+- "Add shunt inductor 1e-9"
+
+============================================
+4. AUTO-SOLVER COMMANDS
+============================================
+If you want the AI inference engine to solve your current load:
+- "Solve this load"
+- "Match this"
+- "Fix my chart"
+
+============================================
+5. TUTORIAL EXAMPLES
+============================================
+Ask the AI for standard teaching examples:
+- "example" (This will show buttons for Transmission Line, Single Stub, and Double Stub examples).
+
+============================================
+6. RF DEFINITIONS & KNOWLEDGE BASE
+============================================
+You can ask hundreds of theoretical definitions (from Transmission Lines, Antennas, Optical Fibers, and Electromagnetics):
+- "what is vswr"
+- "return loss"
+- "gamma"
+- "smith chart"
+- "impedance"
+- "transmission line"
+- "characteristic impedance"
+- "waveguide"
+- "te mode" / "tm mode" / "tem mode"
+- "cutoff frequency"
+- "phase velocity" / "group velocity"
+- "s-parameters"
+- "balun"
+- "quarter wave transformer"
+- "isotropic"
+- "directivity"
+- "antenna polarization"
+- "beamwidth"
+- "yagi"
+- "patch antenna"
+- "phased array"
+- "fresnel zone"
+- "near field" / "far field"
+- "fiber core"
+- "snell's law"
+- "numerical aperture"
+- "single mode" / "multi mode"
+- "chromatic dispersion"
+- "rayleigh scattering"
+- "faraday's law"
+- "ampere's law"
+- "gauss's law"
+- "displacement current"
+- "poynting vector"
+- "intrinsic impedance"
+- "lorrentz force"
+- "maxwell"
+- "electromagnetism" / "electromagnetic"
+- "skin effect"
