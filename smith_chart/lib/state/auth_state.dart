@@ -230,11 +230,14 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Instant local-only demo login when running in `APP_ENV=local` (offline/PWA/APK).
-  /// Strictly throws if called outside `AppEnvironment.local`.
-  Future<void> loginLocalDemoStudent(String email, String name) async {
-    if (!AppEnvConfig.isLocal) {
-      throw Exception('Local demo sign-in is only permitted in offline local mode.');
+  /// Instant local-only demo login when offline or running in `APP_ENV=local`.
+  /// Strictly throws in `emulator` or `staging` builds to preserve test isolation.
+  Future<void> loginLocalDemoStudent(String email, String name, {bool allowOfflineFallback = false}) async {
+    if (!AppEnvConfig.isLocal && !allowOfflineFallback && Firebase.apps.isNotEmpty) {
+      throw Exception('Local demo sign-in is disabled when online Firebase Auth is active.');
+    }
+    if (AppEnvConfig.isEmulator || AppEnvConfig.current == AppEnvironment.staging) {
+      throw Exception('Local demo sign-in is disabled in emulator/staging test builds.');
     }
     final cleanEmail = email.trim().toLowerCase();
     _role = UserRole.student;
@@ -246,11 +249,14 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Instant local-only demo faculty login when running in `APP_ENV=local`.
-  /// Strictly throws if called outside `AppEnvironment.local`.
-  Future<void> loginLocalDemoFaculty(String email, {String? name}) async {
-    if (!AppEnvConfig.isLocal) {
-      throw Exception('Local demo sign-in is only permitted in offline local mode.');
+  /// Instant local-only demo faculty login when offline or running in `APP_ENV=local`.
+  /// Strictly throws in `emulator` or `staging` builds to preserve test isolation.
+  Future<void> loginLocalDemoFaculty(String email, {String? name, bool allowOfflineFallback = false}) async {
+    if (!AppEnvConfig.isLocal && !allowOfflineFallback && Firebase.apps.isNotEmpty) {
+      throw Exception('Local demo sign-in is disabled when online Firebase Auth is active.');
+    }
+    if (AppEnvConfig.isEmulator || AppEnvConfig.current == AppEnvironment.staging) {
+      throw Exception('Local demo sign-in is disabled in emulator/staging test builds.');
     }
     final cleanEmail = email.trim().toLowerCase();
     _role = UserRole.faculty;

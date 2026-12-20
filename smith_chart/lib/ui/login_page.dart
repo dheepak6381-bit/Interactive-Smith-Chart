@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:smith_chart/config/app_environment.dart';
@@ -112,31 +113,43 @@ class _LoginPageState extends State<LoginPage> {
                                 fontSize: 12,
                               ),
                             ),
-                            if (AppEnvConfig.isLocal) ...[
-                              const SizedBox(height: 16),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
-                                  ),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.offline_bolt, color: Color(0xFF38BDF8), size: 18),
-                                    SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        'Offline Local Mode: Sign in enters your on-device Student/Faculty workspace instantly (saved locally, not synced to Firebase).',
-                                        style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                                      ),
-                                    ),
-                                  ],
+                            const SizedBox(height: 16),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: (AppEnvConfig.isLocal || Firebase.apps.isEmpty)
+                                    ? const Color(0xFF0EA5E9).withValues(alpha: 0.14)
+                                    : const Color(0xFF10B981).withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: (AppEnvConfig.isLocal || Firebase.apps.isEmpty)
+                                      ? const Color(0xFF38BDF8).withValues(alpha: 0.45)
+                                      : const Color(0xFF34D399).withValues(alpha: 0.45),
                                 ),
                               ),
-                            ],
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    (AppEnvConfig.isLocal || Firebase.apps.isEmpty)
+                                        ? Icons.offline_bolt
+                                        : Icons.cloud_done_outlined,
+                                    color: (AppEnvConfig.isLocal || Firebase.apps.isEmpty)
+                                        ? const Color(0xFF38BDF8)
+                                        : const Color(0xFF34D399),
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      (AppEnvConfig.isLocal || Firebase.apps.isEmpty)
+                                          ? 'Offline Local Mode: Sign in enters your on-device Student/Faculty workspace instantly (saved locally).'
+                                          : 'Online Firebase Auth & Firestore Active — or use Guest Mode below anytime offline.',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             const SizedBox(height: 28),
                             if (_isFacultyLogin) ...[
                               TextField(
@@ -232,8 +245,8 @@ class _LoginPageState extends State<LoginPage> {
                                         setState(() => _isLoading = true);
                                         try {
                                           final auth = Provider.of<AuthState>(context, listen: false);
-                                          if (AppEnvConfig.isLocal) {
-                                            await auth.loginLocalDemoFaculty(user);
+                                          if (AppEnvConfig.isLocal || Firebase.apps.isEmpty) {
+                                            await auth.loginLocalDemoFaculty(user, allowOfflineFallback: true);
                                           } else {
                                             await auth.loginFaculty(user, pass);
                                           }
@@ -351,8 +364,8 @@ class _LoginPageState extends State<LoginPage> {
                                     try {
                                       final auth = Provider.of<AuthState>(context, listen: false);
                                       final displayName = name.isEmpty ? email.split('@')[0] : name;
-                                      if (AppEnvConfig.isLocal) {
-                                        await auth.loginLocalDemoStudent(email, displayName);
+                                      if (AppEnvConfig.isLocal || Firebase.apps.isEmpty) {
+                                        await auth.loginLocalDemoStudent(email, displayName, allowOfflineFallback: true);
                                       } else {
                                         await auth.loginStudent(
                                           email,

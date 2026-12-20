@@ -600,7 +600,7 @@ class _LandingPageState extends State<LandingPage> {
                   ? 'Offline Personal Workspace'
                   : AppEnvConfig.isEmulator
                       ? 'Emulator Development Workspace'
-                      : 'Connected Classroom Workspace'),
+                      : 'Online Firebase + Offline Mode'),
               side: BorderSide(color: AppTheme.border(context)),
               backgroundColor: AppTheme.surface(context),
             ),

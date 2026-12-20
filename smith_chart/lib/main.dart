@@ -110,9 +110,9 @@ void main() async {
     try {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
-      );
+      ).timeout(const Duration(seconds: 4));
     } catch (e) {
-      envInitError = 'Firebase initialization failed: $e';
+      envInitError = 'Firebase offline/unavailable: $e';
       debugPrint(envInitError);
     }
   } else {
@@ -137,13 +137,14 @@ void main() async {
     return;
   }
 
-  final ClassroomRepository classroomRepo = AppEnvConfig.isLocal
-      ? (LocalClassroomRepository()..load())
-      : (FirestoreClassroomRepository(
-          environment: AppEnvConfig.isEmulator
-              ? BackendEnvironment.emulator
-              : (AppEnvConfig.isProduction ? BackendEnvironment.production : BackendEnvironment.staging),
-        )..load());
+  final ClassroomRepository classroomRepo =
+      (AppEnvConfig.isLocal || (AppEnvConfig.isProduction && Firebase.apps.isEmpty))
+          ? (LocalClassroomRepository()..load())
+          : (FirestoreClassroomRepository(
+              environment: AppEnvConfig.isEmulator
+                  ? BackendEnvironment.emulator
+                  : (AppEnvConfig.isProduction ? BackendEnvironment.production : BackendEnvironment.staging),
+            )..load());
 
   runApp(
     MultiProvider(

@@ -52,10 +52,10 @@ jobs:
           test -f web/sqlite3.wasm
           test -f web/sqflite_sw.js
 
-      - name: Build offline-first PWA bundle (zero remote CDNs)
+      - name: Build hybrid Online+Offline PWA bundle (zero remote CDNs)
         run: |
           flutter build web --release \
-            --dart-define=APP_ENV=local \
+            --dart-define=APP_ENV=production \
             --base-href /Interactive-Smith-Chart/ \
             --no-web-resources-cdn \
             --pwa-strategy=none

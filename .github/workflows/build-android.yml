@@ -90,11 +90,11 @@ jobs:
             echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Universal Offline Android APK (with Maven rate-limit retry)
+      - name: Build Universal Online+Offline Android APK (with Maven rate-limit retry)
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            if flutter build apk --release --dart-define=APP_ENV=local; then
+            if flutter build apk --release --dart-define=APP_ENV=production; then
               exit 0
             fi
             echo "Attempt $attempt failed (likely transient Maven 429); retrying in 25s..."
@@ -102,8 +102,8 @@ jobs:
           done
           exit 1
 
-      - name: Build Split-per-ABI Offline Android APKs
-        run: flutter build apk --release --split-per-abi --dart-define=APP_ENV=local
+      - name: Build Split-per-ABI Online+Offline Android APKs
+        run: flutter build apk --release --split-per-abi --dart-define=APP_ENV=production
 
       - name: Package APKs & Generate SHA-256 Checksums
         shell: bash
