@@ -1,0 +1,132 @@
+name: Build Native Android APKs & Checksums
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+    paths:
+      - 'smith_chart/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish GitHub Release with attached APKs & SHA256SUMS"
+        type: boolean
+        default: false
+      release_tag:
+        description: "Release tag name (e.g. v3.0.0)"
+        type: string
+        default: "v3.0.0"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build_android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: smith_chart
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify offline v3 source structure
+        run: python3 ../scripts/check_offline_source.py .
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & CMake for llama.cpp native build
+        run: |
+          sdkmanager --licenses || true
+          sdkmanager "ndk;27.1.12297006" "cmake;3.22.1"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & Run Flutter tests
+        run: |
+          flutter analyze
+          flutter test --reporter expanded
+
+      - name: Configure release keystore if GitHub Secrets exist
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_VAL: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS_VAL: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/release-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASS
+          keyPassword=$KEY_PASS_VAL
+          keyAlias=$KEY_ALIAS_VAL
+          storeFile=../release-keystore.jks
+          EOF
+            echo "RELEASE_SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "NOTICE: No release keystore secrets configured; APK will use debug test signing."
+            echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Universal Offline Android APK
+        run: flutter build apk --release --dart-define=APP_ENV=local
+
+      - name: Build Split-per-ABI Offline Android APKs
+        run: flutter build apk --release --split-per-abi --dart-define=APP_ENV=local
+
+      - name: Package APKs & Generate SHA-256 Checksums
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          if [ "$RELEASE_SIGNED" = "true" ]; then
+            PREFIX="SMITH-CHART-IO-v3.0.0-Offline"
+          else
+            PREFIX="SMITH-CHART-IO-v3.0.0-Offline-TEST-DEBUG-SIGNED"
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "release-artifacts/${PREFIX}.apk"
+          for split in build/app/outputs/flutter-apk/app-*-release.apk; do
+            [ -f "$split" ] || continue
+            base=$(basename "$split" .apk)
+            abi=${base#app-}
+            abi=${abi%-release}
+            cp "$split" "release-artifacts/${PREFIX}-${abi}.apk"
+          done
+          (cd release-artifacts && sha256sum *.apk > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Upload APK build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: smith-chart-android-apks
+          path: smith_chart/release-artifacts/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release when tagged or manually requested
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }}
+          name: "SMITH CHART.IO 3.0 (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag }})"
+          body: |
+            Offline-first Android APK & SHA-256 checksums for SMITH CHART.IO 3.0 (`APP_ENV=local`).
+            Signed status: RELEASE_SIGNED=${{ env.RELEASE_SIGNED }}.
+          files: smith_chart/release-artifacts/*

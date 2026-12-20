@@ -5,7 +5,6 @@ import 'package:smith_chart/state/auth_state.dart';
 import 'package:smith_chart/state/circuit_state.dart';
 import 'package:smith_chart/ui/examples_page.dart';
 import 'package:smith_chart/ui/glass_panel.dart';
-import 'package:smith_chart/main.dart' show SmithChartHomeScreen;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 

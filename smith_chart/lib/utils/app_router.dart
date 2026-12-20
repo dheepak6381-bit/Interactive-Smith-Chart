@@ -34,9 +34,7 @@ final GoRouter appRouter = GoRouter(
       return '/';
     }
 
-    if (authState.role == UserRole.student && !authState.isAssessmentComplete) {
-      return '/assessment';
-    }
+    // Do not block free learning behind a mandatory introductory assessment.
 
     if (state.matchedLocation == '/tutorials') {
       final circuitState = Provider.of<CircuitState>(context, listen: false);

@@ -7,6 +7,7 @@ import 'firebase_options.dart';
 import 'package:smith_chart/state/circuit_state.dart';
 import 'package:smith_chart/state/auth_state.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smith_chart/smith_chart_widget.dart';
@@ -23,27 +24,129 @@ import 'package:smith_chart/ui/assessment_page.dart';
 import 'package:smith_chart/ui/faculty_dashboard.dart';
 import 'package:smith_chart/utils/file_manager.dart';
 import 'package:smith_chart/models/circuit_element.dart';
+import 'package:smith_chart/features/matching_studio/matching_studio_page.dart';
+import 'package:smith_chart/features/vna/vna_analyzer_page.dart';
+import 'package:smith_chart/features/tolerance/tolerance_analysis_page.dart';
+import 'package:smith_chart/features/virtual_lab/virtual_lab_page.dart';
+import 'package:smith_chart/features/classroom/classroom_presenter_page.dart';
+import 'package:smith_chart/features/calculators/microstrip_calculator_page.dart';
+import 'package:smith_chart/config/app_environment.dart';
+import 'package:smith_chart/config/emulator_web_bootstrap.dart';
+import 'package:smith_chart/theme/app_colors.dart';
+import 'package:smith_chart/features/student/student_dashboard_page.dart';
+import 'package:smith_chart/features/learning/formula_explorer_page.dart';
+import 'package:smith_chart/features/learning/learning_center_page.dart';
+import 'package:smith_chart/features/ai_tutor/bilingual_tutor_page.dart';
+import 'package:smith_chart/data/local/local_database_service.dart';
+import 'package:smith_chart/data/repositories/classroom_repository.dart';
+import 'package:smith_chart/data/repositories/local_classroom_repository.dart';
+import 'package:smith_chart/data/repositories/firestore_classroom_repository.dart';
 import 'package:complex/complex.dart';
 import 'dart:ui' as dart_ui;
 import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/rendering.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:smith_chart/core/reporting/pdf_report_builder.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform,
-    );
-  } catch (e) {
-    debugPrint("Firebase init failed (Did you run flutterfire configure?): $e");
+  await LocalDatabaseService.instance.ensureInitialized();
+  String? envInitError;
+
+  if (AppEnvConfig.isEmulator) {
+    try {
+      await preconfigureWebAuthEmulator(
+        AppEnvConfig.emulatorHost,
+        AppEnvConfig.authEmulatorPort,
+      );
+      await Firebase.initializeApp(
+        options: AppEnvConfig.emulatorOptions,
+      );
+      try {
+        await FirebaseAuth.instance.useAuthEmulator(
+          AppEnvConfig.emulatorHost,
+          AppEnvConfig.authEmulatorPort,
+        );
+      } catch (e) {
+        debugPrint('Auth emulator already preconfigured: $e');
+      }
+      FirebaseFirestore.instance.useFirestoreEmulator(
+        AppEnvConfig.emulatorHost,
+        AppEnvConfig.firestoreEmulatorPort,
+      );
+      FirebaseFunctions.instance.useFunctionsEmulator(
+        AppEnvConfig.emulatorHost,
+        AppEnvConfig.functionsEmulatorPort,
+      );
+      debugPrint('Connected to Firebase Auth/Firestore/Functions Emulators (${AppEnvConfig.emulatorProjectId}).');
+    } catch (e) {
+      // NEVER silently fall back to production when emulator mode is requested.
+      envInitError = 'Firebase Emulator initialization failed: $e';
+      debugPrint(envInitError);
+    }
+  } else if (AppEnvConfig.current == AppEnvironment.staging) {
+    final stagingOpts = AppEnvConfig.stagingOptions;
+    if (stagingOpts == null) {
+      // Fail closed: never silently connect staging builds to production Firebase options.
+      envInitError =
+          'Staging FirebaseOptions are missing or point to production (${AppEnvConfig.productionProjectId}). '
+          'Pass isolated --dart-define=STAGING_PROJECT_ID=... / STAGING_API_KEY=... / STAGING_APP_ID=... / '
+          'STAGING_MESSAGING_SENDER_ID=... before building for staging.';
+      debugPrint(envInitError);
+    } else {
+      try {
+        await Firebase.initializeApp(options: stagingOpts);
+        debugPrint('Initialized isolated Firebase Staging project (${stagingOpts.projectId}).');
+      } catch (e) {
+        envInitError = 'Staging Firebase initialization failed: $e';
+        debugPrint(envInitError);
+      }
+    }
+  } else if (AppEnvConfig.requiresFirebase) {
+    try {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } catch (e) {
+      envInitError = 'Firebase initialization failed: $e';
+      debugPrint(envInitError);
+    }
+  } else {
+    debugPrint('Running in LOCAL DEMO mode (no remote Firebase connection).');
   }
+
+  if (envInitError != null && (AppEnvConfig.isEmulator || AppEnvConfig.current == AppEnvironment.staging)) {
+    runApp(MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              '$envInitError\n\nStart local emulators with:\n'
+              'firebase.cmd emulators:start --project demo-smith-chart',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    ));
+    return;
+  }
+
+  final ClassroomRepository classroomRepo = AppEnvConfig.isLocal
+      ? (LocalClassroomRepository()..load())
+      : (FirestoreClassroomRepository(
+          environment: AppEnvConfig.isEmulator
+              ? BackendEnvironment.emulator
+              : (AppEnvConfig.isProduction ? BackendEnvironment.production : BackendEnvironment.staging),
+        )..load());
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => CircuitState()),
         ChangeNotifierProvider(create: (_) => AuthState()),
+        ChangeNotifierProvider<ClassroomRepository>.value(value: classroomRepo),
       ],
       child: const SmithChartIO(),
     ),
@@ -57,82 +160,40 @@ class SmithChartIO extends StatelessWidget {
   Widget build(BuildContext context) {
     final circuitState = Provider.of<CircuitState>(context);
     return MaterialApp(
-      title: 'Smith Chart.io',
-      theme: ThemeData(
-        useMaterial3: true,
-        primaryColor: const Color(0xFF0055FF),
-        scaffoldBackgroundColor: const Color(0xFFF5F5FA),
-        colorScheme: const ColorScheme.light(
-          primary: Color(0xFF0055FF),
-          secondary: Color(0xFFD50055),
-          surface: Color(0xFFFFFFFF),
-        ),
-      ),
-      darkTheme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0F0F1A),
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF00D2FF),
-          secondary: Color(0xFFFF007F),
-          surface: Color(0xFF1E1E2F),
-        ),
-      ),
+      title: 'SMITH CHART.IO 3.0',
+      theme: AppTheme.lightTheme(),
+      darkTheme: AppTheme.darkTheme(),
       themeMode: circuitState.themeMode,
       home: Consumer<AuthState>(
         builder: (context, auth, _) {
-          if (auth.role == UserRole.none) {
-            return const LoginPage();
-          }
-          if (auth.role == UserRole.faculty) {
+          Widget openStudio() => SmithChartHomeScreen(
+                circuitState: circuitState,
+                onExit: () {
+                  if (Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  } else {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const SmithChartIO()),
+                      (route) => false,
+                    );
+                  }
+                },
+              );
+
+          if (auth.role == UserRole.faculty || auth.role == UserRole.admin) {
             return FacultyDashboard(
               onEnterLab: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => SmithChartHomeScreen(
-                      circuitState: circuitState,
-                      onExit: () {
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        } else {
-                          Navigator.of(context).pushAndRemoveUntil(
-                            MaterialPageRoute(builder: (_) => const SmithChartIO()),
-                            (route) => false,
-                          );
-                        }
-                      },
-                    ),
-                  ),
+                  MaterialPageRoute(builder: (_) => openStudio()),
                 );
               },
             );
           }
-          if (auth.role == UserRole.student && !auth.isAssessmentComplete) {
-            return const AssessmentPage();
-          }
-          if (auth.hasFailedAssessment) {
-            return ExamplesPage(
-              state: circuitState,
-              onBack: () {},
-              onApply: () {},
-            );
-          }
+
           return LandingPage(
             onStartEngineering: () {
               Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => SmithChartHomeScreen(
-                    circuitState: circuitState,
-                    onExit: () {
-                      if (Navigator.of(context).canPop()) {
-                        Navigator.of(context).pop();
-                      } else {
-                        Navigator.of(context).pushAndRemoveUntil(
-                          MaterialPageRoute(builder: (_) => const SmithChartIO()),
-                          (route) => false,
-                        );
-                      }
-                    },
-                  ),
-                ),
+                MaterialPageRoute(builder: (_) => openStudio()),
               );
             },
             onStartExam: () {
@@ -148,21 +209,7 @@ class SmithChartIO extends StatelessWidget {
                     onBack: () => Navigator.of(context).pop(),
                     onApply: () {
                       Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                          builder: (_) => SmithChartHomeScreen(
-                            circuitState: circuitState,
-                            onExit: () {
-                              if (Navigator.of(context).canPop()) {
-                                Navigator.of(context).pop();
-                              } else {
-                                Navigator.of(context).pushAndRemoveUntil(
-                                  MaterialPageRoute(builder: (_) => const SmithChartIO()),
-                                  (route) => false,
-                                );
-                              }
-                            },
-                          ),
-                        ),
+                        MaterialPageRoute(builder: (_) => openStudio()),
                       );
                     },
                   ),
@@ -171,13 +218,182 @@ class SmithChartIO extends StatelessWidget {
             },
             onViewHistory: () {
               Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => HistoryPage(onBack: () => Navigator.of(context).pop())),
+                MaterialPageRoute(
+                  builder: (_) => HistoryPage(
+                    onBack: () => Navigator.of(context).pop(),
+                  ),
+                ),
+              );
+            },
+            onStartMatchingStudio: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MatchingStudioPage(state: circuitState),
+                ),
+              );
+            },
+            onStartVirtualLab: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => VirtualLabPage(
+                    state: circuitState,
+                    onOpenStudio: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => openStudio()),
+                    ),
+                  ),
+                ),
+              );
+            },
+            onStartVnaAnalyzer: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => VnaAnalyzerPage(state: circuitState),
+                ),
+              );
+            },
+            onStartLearningCenter: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => LearningCenterPage(
+                    state: circuitState,
+                    onOpenStudio: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => openStudio()),
+                    ),
+                  ),
+                ),
+              );
+            },
+            onStartFormulaExplorer: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const FormulaExplorerPage()),
+              );
+            },
+            onStartTutor: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => BilingualTutorPage(state: circuitState),
+                ),
+              );
+            },
+            onStartMicrostrip: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const MicrostripCalculatorPage(),
+                ),
+              );
+            },
+            onStartTolerance: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ToleranceAnalysisPage(state: circuitState),
+                ),
+              );
+            },
+            onStartPresenter: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ClassroomPresenterPage(state: circuitState),
+                ),
+              );
+            },
+            onOpenStudentWorkspace: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => _AuthWorkspaceGate(
+                    openStudentWorkspace: true,
+                    circuitState: circuitState,
+                    studioBuilder: openStudio,
+                  ),
+                ),
+              );
+            },
+            onOpenFacultyWorkspace: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => _AuthWorkspaceGate(
+                    openFacultyWorkspace: true,
+                    circuitState: circuitState,
+                    studioBuilder: openStudio,
+                  ),
+                ),
+              );
+            },
+            onSignIn: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => _AuthWorkspaceGate(
+                    circuitState: circuitState,
+                    studioBuilder: openStudio,
+                  ),
+                ),
               );
             },
           );
         },
       ),
       debugShowCheckedModeBanner: false,
+    );
+  }
+}
+
+class _AuthWorkspaceGate extends StatelessWidget {
+  final bool openStudentWorkspace;
+  final bool openFacultyWorkspace;
+  final CircuitState circuitState;
+  final Widget Function() studioBuilder;
+
+  const _AuthWorkspaceGate({
+    required this.circuitState,
+    required this.studioBuilder,
+    this.openStudentWorkspace = false,
+    this.openFacultyWorkspace = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer<AuthState>(
+      builder: (context, auth, _) {
+        if (openFacultyWorkspace &&
+            (auth.role == UserRole.faculty || auth.role == UserRole.admin)) {
+          return FacultyDashboard(
+            onEnterLab: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => studioBuilder()),
+            ),
+          );
+        }
+        if (openStudentWorkspace &&
+            auth.isAuthenticated &&
+            !auth.isGuest &&
+            auth.role == UserRole.student) {
+          return StudentDashboardPage(
+            circuitState: circuitState,
+            onOpenStudio: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => studioBuilder()),
+            ),
+          );
+        }
+        if (!openStudentWorkspace &&
+            !openFacultyWorkspace &&
+            auth.isAuthenticated) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop();
+            }
+          });
+        }
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              openFacultyWorkspace
+                  ? 'Faculty Sign In Required'
+                  : (openStudentWorkspace
+                      ? 'Student Workspace Sign In'
+                      : 'Sign In to SMITH CHART.IO 3.0'),
+            ),
+          ),
+          body: const LoginPage(),
+        );
+      },
     );
   }
 }
@@ -213,6 +429,9 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
   bool _showAiPanel = false;
   bool _showOnboarding = false;
   bool _hasWarnedMalpractice = false;
+  bool _showLeftPanel = true;
+  bool _showRightPanel = true;
+  bool _showBottomPanel = true;
 
   Timer? _examTimer;
   int _secondsRemaining = 0;
@@ -309,30 +528,18 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
   }
 
   void _logMalpractice(String action) {
-    final auth = Provider.of<AuthState>(context, listen: false);
-    final user = FirebaseAuth.instance.currentUser;
-    final userName = auth.userName;
-    if (user != null) {
-      FirebaseFirestore.instance.collection('malpractice_logs').add({
-        'studentId': user.uid,
-        'studentName': userName ?? 'Unknown',
-        'examId': widget.examId ?? 'unknown',
-        'timestamp': FieldValue.serverTimestamp(),
-        'action': action,
-      });
-    }
-
+    // Removed automatic browser-focus malpractice accusations to protect student privacy
+    // and prevent unreliable focus-change penalties. Only informational reminder shown.
     if (!_hasWarnedMalpractice) {
       _hasWarnedMalpractice = true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              "Warning: Please stay on this tab during the exam!",
+              "Note: Please stay on this tab during a timed assessment.",
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            backgroundColor: Colors.redAccent,
-            duration: Duration(seconds: 5),
+            duration: Duration(seconds: 4),
           ),
         );
       }
@@ -363,51 +570,24 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
 
   Future<void> _exportPdfReport() async {
     try {
+      AuthState? auth;
+      try {
+        auth = Provider.of<AuthState>(context, listen: false);
+      } catch (_) {}
+
       final boundary = _chartKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) return;
       final image = await boundary.toImage(pixelRatio: 3.0);
       final byteData = await image.toByteData(format: dart_ui.ImageByteFormat.png);
       final pngBytes = byteData!.buffer.asUint8List();
 
-      final pdf = pw.Document();
-      final imageWidget = pw.MemoryImage(pngBytes);
-      final state = widget.circuitState;
-      final gamma = state.reflectionCoefficient;
-      final zNorm = state.inputImpedance / Complex(state.zo, 0);
-      final vswr = state.vswr;
-      final ml = state.mismatchLoss;
-
-      pdf.addPage(
-        pw.Page(
-          build: (pw.Context context) {
-            return pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Text("Smith Chart Lab Report", style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 20),
-                pw.Center(
-                  child: pw.Image(imageWidget, height: 400),
-                ),
-                pw.SizedBox(height: 40),
-                pw.Text("Current Circuit Metrics:", style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                pw.SizedBox(height: 10),
-                pw.TableHelper.fromTextArray(
-                  context: context,
-                  data: <List<String>>[
-                    ['Metric', 'Value'],
-                    ['Input Impedance (Normalized)', '${zNorm.real.toStringAsFixed(3)} ${zNorm.imaginary >= 0 ? '+' : ''} j${zNorm.imaginary.toStringAsFixed(3)}'],
-                    ['Reflection Coefficient (Γ)', '${gamma.abs().toStringAsFixed(3)} ∠ ${(gamma.argument() * 180 / 3.14159).toStringAsFixed(1)}°'],
-                    ['VSWR', vswr > 998 ? '∞' : vswr.toStringAsFixed(2)],
-                    ['Mismatch Loss', '${ml.toStringAsFixed(2)} dB'],
-                  ],
-                ),
-              ],
-            );
-          },
-        ),
+      final pdfBytes = await RfReportPdfBuilder.buildCircuitReport(
+        state: widget.circuitState,
+        chartPngBytes: pngBytes,
+        studentName: auth != null && auth.isAuthenticated && auth.role == UserRole.student ? auth.userName : null,
+        facultyName: auth != null && auth.isFacultyOrAdmin ? auth.userName : null,
+        courseLabel: auth?.institutionId,
       );
-
-      final pdfBytes = await pdf.save();
       FileManager.downloadBytes(pdfBytes, 'smith_chart_report.pdf', mimeType: 'application/pdf');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Exported PDF Report successfully!")));
     } catch (e) {
@@ -417,40 +597,72 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
 
   void _showSaveDialog(BuildContext context, CircuitState state) {
     final controller = TextEditingController();
-    showDialog(
+    final canSyncCloud = AppEnvConfig.requiresFirebase &&
+        Firebase.apps.isNotEmpty &&
+        FirebaseAuth.instance.currentUser != null;
+    bool alsoUploadCloud = false;
+
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("Save Circuit"),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: "Circuit Name"),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
-          ElevatedButton(
-            onPressed: () async {
-              if (controller.text.trim().isNotEmpty) {
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('Save Circuit Project'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(hintText: 'Project / Circuit Name'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Stored locally in offline database (${LocalSyncStatus.savedLocally.label}).',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              if (canSyncCloud)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: alsoUploadCloud,
+                  onChanged: (v) => setModalState(() => alsoUploadCloud = v ?? false),
+                  title: const Text('Also upload copy to Firebase Cloud', style: TextStyle(fontSize: 13)),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final name = controller.text.trim();
+                if (name.isEmpty) return;
                 try {
-                  await state.saveCircuitToCloud(controller.text.trim());
-                  if (context.mounted) Navigator.pop(ctx);
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Saved!")));
+                  await state.saveCircuitLocally(name);
+                  String statusMsg = "Saved '$name' locally.";
+                  if (alsoUploadCloud && canSyncCloud) {
+                    await state.saveCircuitToCloud(name);
+                    statusMsg = "Saved '$name' locally & uploaded to cloud.";
+                  }
+                  if (context.mounted) {
+                    Navigator.pop(ctx);
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(statusMsg)));
+                  }
                 } catch (e) {
                   if (context.mounted) {
-                    Navigator.pop(ctx); // Close dialog even on error
+                    Navigator.pop(ctx);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text("Save Failed: Database might not be initialized. Error: $e"),
+                        content: Text('Save Failed: $e'),
                         backgroundColor: Colors.redAccent,
                         duration: const Duration(seconds: 4),
                       ),
                     );
                   }
                 }
-              }
-            },
-            child: const Text("Save"),
-          ),
-        ],
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -519,49 +731,139 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
   }
 
   void _showLoadDialog(BuildContext context, CircuitState state) {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    
-    showDialog(
+    final connectedUser = (AppEnvConfig.requiresFirebase && Firebase.apps.isNotEmpty)
+        ? FirebaseAuth.instance.currentUser
+        : null;
+
+    showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text("My Saved Circuits"),
-        content: SizedBox(
-          width: 300,
-          height: 400,
-          child: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('users').doc(user.uid).collection('designs').orderBy('createdAt', descending: true).snapshots(),
-            builder: (ctx, snapshot) {
-              if (snapshot.hasError) return Text("Error: ${snapshot.error}");
-              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-              
-              final docs = snapshot.data!.docs;
-              if (docs.isEmpty) return const Center(child: Text("No saved circuits."));
-              
-              return ListView.builder(
-                itemCount: docs.length,
-                itemBuilder: (ctx, i) {
-                  final data = docs[i].data() as Map<String, dynamic>;
-                  return ListTile(
-                    leading: const Icon(Icons.cloud_done),
-                    title: Text(data['name'] ?? 'Unnamed'),
-                    onTap: () {
-                      state.loadCircuitFromCloud(data);
-                      Navigator.pop(ctx);
-                    },
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () => docs[i].reference.delete(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          title: const Text('My Saved Projects'),
+          content: SizedBox(
+            width: 360,
+            height: 400,
+            child: DefaultTabController(
+              length: connectedUser != null ? 2 : 1,
+              child: Column(
+                children: [
+                  TabBar(
+                    tabs: [
+                      const Tab(text: 'Local Offline DB'),
+                      if (connectedUser != null) const Tab(text: 'Cloud Workspace'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        FutureBuilder<List<LocalSavedProject>>(
+                          future: state.listLocalSavedCircuits(),
+                          builder: (c, snap) {
+                            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+                            final items = snap.data!;
+                            if (items.isEmpty) {
+                              return const Center(
+                                child: Text(
+                                  'No local projects saved yet.\nUse Save Circuit or Export Backup.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              );
+                            }
+                            return ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (_, i) {
+                                final proj = items[i];
+                                return ListTile(
+                                  leading: const Icon(Icons.storage_outlined),
+                                  title: Text(proj.name),
+                                  subtitle: Text('${proj.syncStatus.label} • RF v${proj.solverVersion}'),
+                                  onTap: () {
+                                    state.loadLocalSavedProject(proj);
+                                    Navigator.pop(ctx);
+                                  },
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                                    onPressed: () async {
+                                      await state.deleteLocalSavedCircuit(proj.id);
+                                      setModalState(() {});
+                                    },
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                        if (connectedUser != null)
+                          StreamBuilder<QuerySnapshot>(
+                            stream: FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(connectedUser.uid)
+                                .collection('designs')
+                                .orderBy('createdAt', descending: true)
+                                .snapshots(),
+                            builder: (ctx, snapshot) {
+                              if (snapshot.hasError) return Text('Error: ${snapshot.error}');
+                              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+                              final docs = snapshot.data!.docs;
+                              if (docs.isEmpty) return const Center(child: Text('No cloud circuits.'));
+                              return ListView.builder(
+                                itemCount: docs.length,
+                                itemBuilder: (ctx, i) {
+                                  final data = docs[i].data() as Map<String, dynamic>;
+                                  return ListTile(
+                                    leading: const Icon(Icons.cloud_done),
+                                    title: Text((data['name'] as String?) ?? 'Unnamed'),
+                                    onTap: () {
+                                      state.loadCircuitFromCloud(data);
+                                      Navigator.pop(ctx);
+                                    },
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.delete, color: Colors.redAccent),
+                                      onPressed: () => docs[i].reference.delete(),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                      ],
                     ),
-                  );
-                },
-              );
-            },
+                  ),
+                ],
+              ),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                final backup = await LocalDatabaseService.instance.exportPersonalBackupJson();
+                FileManager.downloadJson(backup, 'smith_chart_local_backup.json');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Exported full local SQLite backup JSON.')),
+                  );
+                }
+              },
+              child: const Text('Export Backup'),
+            ),
+            TextButton(
+              onPressed: () {
+                FileManager.uploadJson((raw) async {
+                  final count = await LocalDatabaseService.instance.importPersonalBackupJson(raw);
+                  setModalState(() {});
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Restored $count local item(s) from backup.')),
+                    );
+                  }
+                });
+              },
+              child: const Text('Restore'),
+            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Close")),
-        ],
       ),
     );
   }
@@ -572,8 +874,7 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
     return ListenableBuilder(
       listenable: circuitState,
       builder: (context, child) {
-        final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
-        bool isMobile = MediaQuery.of(context).size.width <= 900 && !isLandscape;
+        bool isMobile = MediaQuery.of(context).size.width <= 960;
 
         return Shortcuts(
           shortcuts: <ShortcutActivator, Intent>{
@@ -605,130 +906,194 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                   body: SafeArea(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
-                  bool showTabs = constraints.maxWidth <= 900 && MediaQuery.of(context).orientation != Orientation.landscape;
-                  final isDark =
-                      Theme.of(context).brightness == Brightness.dark;
+                  bool showTabs = constraints.maxWidth <= 960;
                   return Stack(
                     children: [
                       // MAIN CONTENT
                       Container(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: Alignment.center,
-                            radius: 1.5,
-                            colors: isDark
-                                ? [
-                                    const Color(0xFF1A1A2E),
-                                    const Color(0xFF0F0F1A),
-                                  ]
-                                : [
-                                    const Color(0xFFFFFFFF),
-                                    const Color(0xFFE0E0E5),
-                                  ],
-                          ),
-                        ),
+                        color: AppTheme.background(context),
                         child: Column(
                           children: [
                             // AppBar
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                                vertical: 12,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: constraints.maxWidth < 600 ? 12 : 20,
+                                vertical: 10,
                               ),
-                              color: Colors.black.withValues(
-                                alpha: 0.8,
-                              ), // Darker for contrast
+                              color: AppTheme.navyDeep,
                               child: Row(
                                 children: [
-                                  const Icon(
-                                    Icons.radar,
-                                    color: Color(0xFF00F0FF),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    'SMITH CHART.IO',
-                                    style: TextStyle(
-                                      fontSize: constraints.maxWidth < 600 ? 14 : 20,
-                                      fontWeight: FontWeight.bold,
-                                      letterSpacing: constraints.maxWidth < 600 ? 1 : 2,
-                                      color: Colors.white,
-                                    ),
-                                  ),
                                   IconButton(
                                     icon: const Icon(
-                                      Icons.home,
+                                      Icons.home_outlined,
                                       color: Colors.white,
                                     ),
                                     onPressed: widget.onExit,
                                     tooltip: 'Exit to Home',
                                   ),
-                                  const Spacer(),
-                                  if (widget.isExamMode && widget.timeLimit != null)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                                      child: Text(
-                                        "Time Remaining: ${_secondsRemaining ~/ 60}:${(_secondsRemaining % 60).toString().padLeft(2, '0')}",
-                                        style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 16),
+                                  if (constraints.maxWidth >= 420) ...[
+                                    const Icon(
+                                      Icons.radar,
+                                      color: AppTheme.tealPrimaryDark,
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Expanded(
+                                    child: Text(
+                                      constraints.maxWidth < 420 ? 'SMITH CHART.IO' : 'SMITH CHART.IO 3.0',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: constraints.maxWidth < 600 ? 14 : 18,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: constraints.maxWidth < 600 ? 0.4 : 1.2,
+                                        color: Colors.white,
                                       ),
                                     ),
-                                  const Spacer(),
+                                  ),
+                                  if (AppEnvConfig.showBanner && constraints.maxWidth >= 520)
+                                    Container(
+                                      margin: const EdgeInsets.only(left: 8),
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppEnvConfig.isEmulator ? AppTheme.amberWarningDark : AppTheme.tealPrimaryDark,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        AppEnvConfig.badgeLabel,
+                                        style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.black),
+                                      ),
+                                    ),
+                                  if (widget.isExamMode && widget.timeLimit != null)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                                      child: Text(
+                                        "Time: ${_secondsRemaining ~/ 60}:${(_secondsRemaining % 60).toString().padLeft(2, '0')}",
+                                        style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14),
+                                      ),
+                                    ),
                                   if (!widget.isExamMode) ...[
-                                    if (constraints.maxWidth < 600)
+                                    if (constraints.maxWidth >= 1220) ...[
+                                      IconButton(
+                                        icon: const Icon(Icons.auto_fix_high, color: Colors.amberAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => MatchingStudioPage(state: circuitState)),
+                                        ),
+                                        tooltip: 'Matching Network Studio',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.show_chart, color: Colors.lightBlueAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => VnaAnalyzerPage(state: circuitState)),
+                                        ),
+                                        tooltip: 'VNA / S1P & S2P Analyzer',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.tune, color: Colors.tealAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => ToleranceAnalysisPage(state: circuitState)),
+                                        ),
+                                        tooltip: 'Tolerance Analysis (Monte Carlo)',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.science, color: Colors.lightGreenAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => VirtualLabPage(
+                                              state: circuitState,
+                                              onOpenStudio: () => Navigator.of(context).pop(),
+                                            ),
+                                          ),
+                                        ),
+                                        tooltip: 'Virtual RF Lab (15 Experiments)',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.functions, color: Colors.white70),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => const FormulaExplorerPage()),
+                                        ),
+                                        tooltip: 'RF Formula Explorer',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.translate, color: Colors.greenAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => BilingualTutorPage(state: circuitState)),
+                                        ),
+                                        tooltip: 'Bilingual Tutor (EN / தமிழ் / Tanglish)',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.school, color: Colors.cyanAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) => StudentDashboardPage(
+                                              circuitState: circuitState,
+                                              onOpenStudio: () => Navigator.of(context).pop(),
+                                            ),
+                                          ),
+                                        ),
+                                        tooltip: 'Student Portal & Classrooms',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.present_to_all, color: Colors.white),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => ClassroomPresenterPage(state: circuitState)),
+                                        ),
+                                        tooltip: 'Classroom Presentation Mode',
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.straighten, color: Colors.limeAccent),
+                                        onPressed: () => Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => const MicrostripCalculatorPage()),
+                                        ),
+                                        tooltip: 'Microstrip Calculator',
+                                      ),
+                                    ] else
                                       PopupMenuButton<String>(
-                                        icon: const Icon(Icons.more_vert, color: Colors.white),
-                                        tooltip: 'More Actions',
-                                        onSelected: (value) async {
-                                          if (value == 'save') {
-                                            _showSaveDialog(context, circuitState);
-                                          } else if (value == 'load') {
-                                            _showLoadDialog(context, circuitState);
-                                          } else if (value == 'export_json') {
-                                            final jsonString = circuitState.exportCircuitToJson();
-                                            FileManager.downloadJson(jsonString, 'smith_chart_design.json');
-                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Exported JSON successfully!")));
-                                          } else if (value == 'export_png') {
-                                            _exportChartImage();
-                                          } else if (value == 'export_pdf') {
-                                            _exportPdfReport();
-                                          } else if (value == 'reverse_solve') {
-                                            _showReverseSolveDialog(context, circuitState);
-                                          } else if (value == 'import_s1p') {
-                                            try {
-                                              final content = await FileManager.uploadS1P();
-                                              if (content != null) {
-                                                circuitState.importS1P(content);
-                                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Imported .s1p successfully!")));
-                                              }
-                                            } catch (e) {
-                                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Failed to import .s1p: $e")));
-                                            }
-                                          }
-                                          else if (value == 'import_json') {
-                                            FileManager.uploadJson((jsonString) {
-                                              circuitState.importCircuitFromJson(jsonString);
-                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Imported JSON successfully!")));
-                                            });
+                                        icon: const Icon(Icons.apps, color: AppTheme.tealPrimaryDark),
+                                        tooltip: 'RF Tools & Workspaces',
+                                        onSelected: (tool) {
+                                          if (tool == 'matching') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => MatchingStudioPage(state: circuitState)));
+                                          } else if (tool == 'vna') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => VnaAnalyzerPage(state: circuitState)));
+                                          } else if (tool == 'tolerance') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => ToleranceAnalysisPage(state: circuitState)));
+                                          } else if (tool == 'lab') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => VirtualLabPage(state: circuitState, onOpenStudio: () => Navigator.of(context).pop())));
+                                          } else if (tool == 'learning') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => LearningCenterPage(state: circuitState, onOpenStudio: () => Navigator.of(context).pop())));
+                                          } else if (tool == 'formulas') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FormulaExplorerPage()));
+                                          } else if (tool == 'tutor') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => BilingualTutorPage(state: circuitState)));
+                                          } else if (tool == 'student') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => StudentDashboardPage(circuitState: circuitState, onOpenStudio: () => Navigator.of(context).pop())));
+                                          } else if (tool == 'presenter') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomPresenterPage(state: circuitState)));
+                                          } else if (tool == 'microstrip') {
+                                            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MicrostripCalculatorPage()));
                                           }
                                         },
-                                        itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-                                          const PopupMenuItem<String>(value: 'save', child: ListTile(leading: Icon(Icons.cloud_upload, color: Color(0xFF00FF88)), title: Text('Save Circuit'))),
-                                          const PopupMenuItem<String>(value: 'load', child: ListTile(leading: Icon(Icons.cloud_download, color: Color(0xFF00D2FF)), title: Text('Load Circuit'))),
-                                          const PopupMenuItem<String>(value: 'export_json', child: ListTile(leading: Icon(Icons.download, color: Colors.orangeAccent), title: Text('Export JSON'))),
-                                          const PopupMenuItem<String>(value: 'export_png', child: ListTile(leading: Icon(Icons.image, color: Colors.pinkAccent), title: Text('Export PNG'))),
-                                          const PopupMenuItem<String>(value: 'export_pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf, color: Colors.redAccent), title: Text('Export PDF'))),
-                                          const PopupMenuItem<String>(value: 'import_s1p', child: ListTile(leading: Icon(Icons.file_open, color: Colors.purpleAccent), title: Text('Import .s1p'))),
-                                          const PopupMenuItem<String>(value: 'import_json', child: ListTile(leading: Icon(Icons.upload, color: Colors.yellowAccent), title: Text('Import JSON'))),
-                                          const PopupMenuItem<String>(value: 'reverse_solve', child: ListTile(leading: Icon(Icons.calculate, color: Colors.cyanAccent), title: Text('Reverse Solve'))),
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(value: 'matching', child: ListTile(leading: Icon(Icons.auto_fix_high), title: Text('Matching Studio'))),
+                                          PopupMenuItem(value: 'vna', child: ListTile(leading: Icon(Icons.show_chart), title: Text('VNA / S1P & S2P Analyzer'))),
+                                          PopupMenuItem(value: 'lab', child: ListTile(leading: Icon(Icons.science), title: Text('Virtual RF Lab (15)'))),
+                                          PopupMenuItem(value: 'learning', child: ListTile(leading: Icon(Icons.school_outlined), title: Text('Learning Center'))),
+                                          PopupMenuItem(value: 'tolerance', child: ListTile(leading: Icon(Icons.tune), title: Text('Tolerance Analysis'))),
+                                          PopupMenuItem(value: 'formulas', child: ListTile(leading: Icon(Icons.functions), title: Text('RF Formula Explorer'))),
+                                          PopupMenuItem(value: 'tutor', child: ListTile(leading: Icon(Icons.translate), title: Text('Bilingual Tutor'))),
+                                          PopupMenuItem(value: 'microstrip', child: ListTile(leading: Icon(Icons.straighten), title: Text('Microstrip Calculator'))),
+                                          PopupMenuItem(value: 'presenter', child: ListTile(leading: Icon(Icons.present_to_all), title: Text('Projector Mode'))),
+                                          PopupMenuItem(value: 'student', child: ListTile(leading: Icon(Icons.school), title: Text('Student Portal'))),
                                         ],
-                                      )
-                                    else ...[
+                                      ),
+                                    if (constraints.maxWidth >= 1400) ...[
                                       IconButton(
-                                        icon: const Icon(Icons.cloud_upload, color: Color(0xFF00FF88)),
+                                        icon: const Icon(Icons.cloud_upload, color: Color(0xFF10B981)),
                                         onPressed: () => _showSaveDialog(context, circuitState),
                                         tooltip: 'Save Circuit to Cloud',
                                       ),
                                       IconButton(
-                                        icon: const Icon(Icons.cloud_download, color: Color(0xFF00D2FF)),
+                                        icon: const Icon(Icons.cloud_download, color: Color(0xFF38BDF8)),
                                         onPressed: () => _showLoadDialog(context, circuitState),
                                         tooltip: 'Load Circuit from Cloud',
                                       ),
@@ -781,7 +1146,53 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                         },
                                         tooltip: 'Import JSON (Local Upload)',
                                       ),
-                                    ],
+                                    ] else
+                                      PopupMenuButton<String>(
+                                        icon: const Icon(Icons.more_vert, color: Colors.white),
+                                        tooltip: 'File, Export & Solve Actions',
+                                        onSelected: (value) async {
+                                          if (value == 'save') {
+                                            _showSaveDialog(context, circuitState);
+                                          } else if (value == 'load') {
+                                            _showLoadDialog(context, circuitState);
+                                          } else if (value == 'export_json') {
+                                            final jsonString = circuitState.exportCircuitToJson();
+                                            FileManager.downloadJson(jsonString, 'smith_chart_design.json');
+                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Exported JSON successfully!")));
+                                          } else if (value == 'export_png') {
+                                            _exportChartImage();
+                                          } else if (value == 'export_pdf') {
+                                            _exportPdfReport();
+                                          } else if (value == 'reverse_solve') {
+                                            _showReverseSolveDialog(context, circuitState);
+                                          } else if (value == 'import_s1p') {
+                                            try {
+                                              final content = await FileManager.uploadS1P();
+                                              if (content != null) {
+                                                circuitState.importS1P(content);
+                                                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Imported .s1p successfully!")));
+                                              }
+                                            } catch (e) {
+                                              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Failed to import .s1p: $e")));
+                                            }
+                                          } else if (value == 'import_json') {
+                                            FileManager.uploadJson((jsonString) {
+                                              circuitState.importCircuitFromJson(jsonString);
+                                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Imported JSON successfully!")));
+                                            });
+                                          }
+                                        },
+                                        itemBuilder: (BuildContext context) => const <PopupMenuEntry<String>>[
+                                          PopupMenuItem<String>(value: 'save', child: ListTile(leading: Icon(Icons.cloud_upload), title: Text('Save Circuit'))),
+                                          PopupMenuItem<String>(value: 'load', child: ListTile(leading: Icon(Icons.cloud_download), title: Text('Load Circuit'))),
+                                          PopupMenuItem<String>(value: 'export_json', child: ListTile(leading: Icon(Icons.download), title: Text('Export JSON'))),
+                                          PopupMenuItem<String>(value: 'export_png', child: ListTile(leading: Icon(Icons.image), title: Text('Export PNG'))),
+                                          PopupMenuItem<String>(value: 'export_pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf), title: Text('Export PDF'))),
+                                          PopupMenuItem<String>(value: 'import_s1p', child: ListTile(leading: Icon(Icons.file_open), title: Text('Import .s1p'))),
+                                          PopupMenuItem<String>(value: 'import_json', child: ListTile(leading: Icon(Icons.upload), title: Text('Import JSON'))),
+                                          PopupMenuItem<String>(value: 'reverse_solve', child: ListTile(leading: Icon(Icons.calculate), title: Text('Reverse Solve'))),
+                                        ],
+                                      ),
                                   ], // End of !widget.isExamMode
                                   if (widget.isExamMode) ...[
                                     IconButton(
@@ -824,14 +1235,15 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                     tooltip: 'Theme',
                                   ),
                                   // Colorblind Toggle
-                                  IconButton(
-                                    icon: Icon(
-                                      circuitState.isColorblindMode ? Icons.visibility : Icons.visibility_off,
-                                      color: circuitState.isColorblindMode ? Colors.orangeAccent : Colors.white,
+                                  if (constraints.maxWidth >= 480)
+                                    IconButton(
+                                      icon: Icon(
+                                        circuitState.isColorblindMode ? Icons.visibility : Icons.visibility_off,
+                                        color: circuitState.isColorblindMode ? Colors.orangeAccent : Colors.white,
+                                      ),
+                                      onPressed: circuitState.toggleColorblindMode,
+                                      tooltip: 'Colorblind Mode',
                                     ),
-                                    onPressed: circuitState.toggleColorblindMode,
-                                    tooltip: 'Colorblind Mode',
-                                  ),
                                   // AI Toggle
                                   if (!widget.isExamMode)
                                     IconButton(
@@ -839,7 +1251,7 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                       icon: Icon(
                                         Icons.psychology,
                                         color: _showAiPanel
-                                            ? const Color(0xFF6200EE)
+                                            ? AppTheme.tealPrimaryDark
                                             : Colors.white,
                                       ),
                                       onPressed: () {
@@ -847,56 +1259,47 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                           () => _showAiPanel = !_showAiPanel,
                                         );
                                       },
+                                      tooltip: 'Analytical RF Assistant',
                                     ),
-                                  // Logout
+                                  // Sign Out
                                   IconButton(
                                     icon: const Icon(
                                       Icons.logout,
                                       color: Colors.redAccent,
                                     ),
-                                    onPressed: () => Provider.of<AuthState>(
-                                      context,
-                                      listen: false,
-                                    ).logout(),
-                                    tooltip: 'Logout',
+                                    onPressed: () {
+                                      Provider.of<AuthState>(
+                                        context,
+                                        listen: false,
+                                      ).logout();
+                                      widget.onExit();
+                                    },
+                                    tooltip: 'Sign Out & Return Home',
                                   ),
                                 ],
                               ),
                             ),
-                            // Team Badge
+                            // Brand Bar
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    const Color(
-                                      0xFF00D2FF,
-                                    ).withValues(alpha: 0.0),
-                                    const Color(
-                                      0xFF00D2FF,
-                                    ).withValues(alpha: 0.2),
-                                    const Color(
-                                      0xFF00D2FF,
-                                    ).withValues(alpha: 0.0),
-                                  ],
-                                ),
-                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              color: AppTheme.navySurface,
                               child: const Center(
                                 child: Text(
-                                  "PUBLISHED BY AKATSUKI | RF EXCELLENCE",
+                                  "AKATSUKI | RF EXCELLENCE  •  LEARN. SIMULATE. DESIGN. VALIDATE. TEACH.",
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 2.5,
-                                    color: Color(0xFF00D2FF),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 1.4,
+                                    color: AppTheme.tealPrimaryDark,
                                   ),
                                 ),
                               ),
                             ),
                             if (showTabs)
                               Container(
-                                color: Colors.black.withValues(alpha: 0.8),
+                                color: AppTheme.navyDeep,
                                 child: const TabBar(
                                   tabs: [
                                     Tab(
@@ -914,30 +1317,53 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                       text: "Results",
                                     ),
                                   ],
-                                  indicatorColor: Color(0xFF00F0FF),
-                                  labelColor: Color(0xFF00F0FF),
+                                  indicatorColor: AppTheme.tealPrimaryDark,
+                                  labelColor: AppTheme.tealPrimaryDark,
                                   unselectedLabelColor: Colors.white60,
                                 ),
                               ),
                             Expanded(
-                              child: constraints.maxWidth > 900
+                              child: !showTabs
                                   ? Row(
                                       children: [
-                                        SizedBox(
-                                          width: 280,
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(12),
-                                            child: ComponentsPanel(
-                                              key: _componentsKey,
-                                              state: circuitState,
+                                        if (_showLeftPanel)
+                                          SizedBox(
+                                            width: constraints.maxWidth < 1180 ? 250 : 280,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(10),
+                                              child: ComponentsPanel(
+                                                key: _componentsKey,
+                                                state: circuitState,
+                                              ),
                                             ),
                                           ),
-                                        ),
                                         Expanded(
                                           child: Padding(
-                                            padding: const EdgeInsets.all(24.0),
+                                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                                             child: Column(
                                               children: [
+                                                Row(
+                                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                                  children: [
+                                                    IconButton(
+                                                      visualDensity: VisualDensity.compact,
+                                                      tooltip: _showLeftPanel ? 'Collapse Components Panel' : 'Expand Components Panel',
+                                                      icon: Icon(_showLeftPanel ? Icons.chevron_left : Icons.chevron_right),
+                                                      onPressed: () => setState(() => _showLeftPanel = !_showLeftPanel),
+                                                    ),
+                                                    TextButton.icon(
+                                                      onPressed: () => setState(() => _showBottomPanel = !_showBottomPanel),
+                                                      icon: Icon(_showBottomPanel ? Icons.expand_more : Icons.expand_less, size: 18),
+                                                      label: Text(_showBottomPanel ? 'Hide Schematic' : 'Show Schematic', style: const TextStyle(fontSize: 12)),
+                                                    ),
+                                                    IconButton(
+                                                      visualDensity: VisualDensity.compact,
+                                                      tooltip: _showRightPanel ? 'Collapse Results Panel' : 'Expand Results Panel',
+                                                      icon: Icon(_showRightPanel ? Icons.chevron_right : Icons.chevron_left),
+                                                      onPressed: () => setState(() => _showRightPanel = !_showRightPanel),
+                                                    ),
+                                                  ],
+                                                ),
                                                 Expanded(
                                                   child: SmithChartWidget(
                                                     trajectory: circuitState
@@ -963,29 +1389,31 @@ class _SmithChartHomeScreenState extends State<SmithChartHomeScreen> with Widget
                                                     isColorblindMode: circuitState.isColorblindMode,
                                                   ),
                                                 ),
-                                                const SizedBox(height: 10),
-                                                // Schematic View
-                                                SizedBox(
-                                                  height: 140,
-                                                  child: SchematicWidget(
-                                                    elements:
-                                                        circuitState.elements,
+                                                if (_showBottomPanel) ...[
+                                                  const SizedBox(height: 8),
+                                                  SizedBox(
+                                                    height: 132,
+                                                    child: SchematicWidget(
+                                                      elements:
+                                                          circuitState.elements,
+                                                    ),
                                                   ),
-                                                ),
+                                                ],
                                               ],
                                             ),
                                           ),
                                         ),
-                                        SizedBox(
-                                          width: 300,
-                                          child: Padding(
-                                            padding: const EdgeInsets.all(12),
-                                            child: ResultsPanel(
-                                              key: _resultsKey,
-                                              state: circuitState,
+                                        if (_showRightPanel)
+                                          SizedBox(
+                                            width: constraints.maxWidth < 1180 ? 270 : 300,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(10),
+                                              child: ResultsPanel(
+                                                key: _resultsKey,
+                                                state: circuitState,
+                                              ),
                                             ),
                                           ),
-                                        ),
                                       ],
                                     )
                                   : TabBarView(

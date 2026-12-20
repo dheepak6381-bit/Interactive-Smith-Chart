@@ -48,6 +48,8 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
   bool _isDraggingLoad = false;
   bool _isDraggingRim = false;
   double _lastRimAngle = 0.0;
+  final TransformationController _transformController = TransformationController();
+  double _currentScale = 1.0;
 
   late AnimationController _animController;
   late Animation<double> _animation;
@@ -78,6 +80,7 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
 
   @override
   void dispose() {
+    _transformController.dispose();
     _animController.dispose();
     super.dispose();
   }
@@ -147,7 +150,7 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
     }
     
     Offset loadScreenPos = Offset(px, py);
-    if ((event.localPosition - loadScreenPos).distance <= 14.0) {
+    if ((event.localPosition - loadScreenPos).distance <= 22.0) {
       if (widget.onDragStart != null) widget.onDragStart!();
       setState(() {
         _isDraggingLoad = true;
@@ -241,12 +244,21 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    return InteractiveViewer(
-      panEnabled: _panEnabled,
-      minScale: 0.5,
-      maxScale: 5.0,
-      boundaryMargin: const EdgeInsets.all(300),
-      child: LayoutBuilder(
+    return Stack(
+      children: [
+        InteractiveViewer(
+          transformationController: _transformController,
+          panEnabled: _panEnabled,
+          minScale: 0.6,
+          maxScale: 5.0,
+          boundaryMargin: const EdgeInsets.all(240),
+          onInteractionUpdate: (_) {
+            final scale = _transformController.value.getMaxScaleOnAxis();
+            if ((scale - _currentScale).abs() > 0.04) {
+              setState(() => _currentScale = scale);
+            }
+          },
+          child: LayoutBuilder(
         builder: (context, constraints) {
           double size = constraints.maxWidth < constraints.maxHeight
               ? constraints.maxWidth
@@ -344,6 +356,22 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
       );
         },
       ),
+    ),
+        if ((_currentScale - 1.0).abs() > 0.08)
+          Positioned(
+            right: 8,
+            top: 8,
+            child: ActionChip(
+              avatar: const Icon(Icons.zoom_out_map, size: 15),
+              label: Text('${_currentScale.toStringAsFixed(1)}x Reset',
+                  style: const TextStyle(fontSize: 11)),
+              onPressed: () {
+                _transformController.value = Matrix4.identity();
+                setState(() => _currentScale = 1.0);
+              },
+            ),
+          ),
+      ],
     );
   }
 

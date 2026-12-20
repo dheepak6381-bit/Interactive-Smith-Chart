@@ -1,20 +1,32 @@
-import 'package:flutter/material.dart';
-import 'package:smith_chart/state/circuit_state.dart';
-import 'package:smith_chart/ai/local_model_engine.dart';
-import 'package:smith_chart/models/circuit_element.dart';
-import 'package:smith_chart/ai/nlp_engine.dart';
-import 'package:smith_chart/ai/rf_solver.dart';
-import 'package:complex/complex.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'dart:convert';
+import 'package:complex/complex.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smith_chart/ai/circuit_context_snapshot.dart';
+import 'package:smith_chart/ai/nlp_engine.dart';
+import 'package:smith_chart/ai/offline_rf_tutor.dart';
+import 'package:smith_chart/ai/on_device_llm_service.dart';
+import 'package:smith_chart/ai/rf_solver.dart';
+import 'package:smith_chart/models/circuit_element.dart';
+import 'package:smith_chart/state/circuit_state.dart';
+import 'package:smith_chart/theme/app_colors.dart';
 
 class ChatMessage {
   final String text;
   final bool isUser;
+  final String? tierBadge;
+  final String? provenanceNote;
   final Widget? actionWidget;
 
-  ChatMessage({required this.text, required this.isUser, this.actionWidget});
+  ChatMessage({
+    required this.text,
+    required this.isUser,
+    this.tierBadge,
+    this.provenanceNote,
+    this.actionWidget,
+  });
 }
 
 class AiAssistantPanel extends StatefulWidget {
@@ -32,9 +44,17 @@ class AiAssistantPanel extends StatefulWidget {
 }
 
 class _AiAssistantPanelState extends State<AiAssistantPanel> {
+  static const String _historyPrefsKey = 'chat_history';
   final List<ChatMessage> _messages = [];
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  final OfflineRfTutor _tutor = OfflineRfTutor();
+
+  TutorLanguage _language = TutorLanguage.english;
+  TutorPedagogyMode _pedagogy = TutorPedagogyMode.standard;
+  TutorExecutionTier _activeTier = TutorExecutionTier.knowledgeRetrieval;
+  LocalLlmDeviceStatus? _deviceStatus;
+  bool _isThinking = false;
 
   @override
   void initState() {
@@ -42,48 +62,84 @@ class _AiAssistantPanelState extends State<AiAssistantPanel> {
     _messages.add(
       ChatMessage(
         text:
-            "Hello! I am your **SMITH CHART.IO** Assistant.\nI run entirely **OFFLINE** using a local Neural Inference Engine.\n\nAsk me questions ('What is VSWR?'), give commands ('Add load 50'), or ask for help ('Match this').",
+            "Hello! I am your **SMITH CHART.IO 3.0 Offline RF Tutor**.\n"
+            "All numerical calculations come from the **deterministic Pure Dart RF Engine** + bundled RF Knowledge Base — zero internet or external API keys required.\n\n"
+            "Try: *'What is a Smith Chart?'*, *'Analyze my current circuit'*, *'Solve single-stub matching'*, or *'Verify my answer VSWR = 2.0'*.",
         isUser: false,
+        tierBadge: _activeTier.shortLabel,
       ),
     );
-    widget.state.addListener(_checkState);
+    _refreshHardwareStatus();
     _loadHistory();
   }
 
+  Future<void> _refreshHardwareStatus() async {
+    final status = await OnDeviceLlmService.instance.inspectCapabilities();
+    if (!mounted) return;
+    setState(() {
+      _deviceStatus = status;
+      if (status.modelLoaded) {
+        _activeTier = TutorExecutionTier.localLlm;
+      }
+    });
+  }
+
   Future<void> _loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final history = prefs.getStringList('chat_history');
-    if (history != null && history.isNotEmpty) {
-      setState(() {
-        _messages.clear();
-        for (var item in history) {
-          try {
-            final map = jsonDecode(item);
-            _messages.add(ChatMessage(text: map['text'], isUser: map['isUser']));
-          } catch (e) {
-            // Ignore error
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final history = prefs.getStringList(_historyPrefsKey);
+      if (history != null && history.isNotEmpty && mounted) {
+        setState(() {
+          _messages.clear();
+          for (final item in history) {
+            try {
+              final map = jsonDecode(item) as Map<String, dynamic>;
+              _messages.add(
+                ChatMessage(
+                  text: (map['text'] as String?) ?? '',
+                  isUser: (map['isUser'] as bool?) ?? false,
+                  tierBadge: map['tierBadge'] as String?,
+                  provenanceNote: map['provenanceNote'] as String?,
+                ),
+              );
+            } catch (_) {}
           }
-        }
-      });
-      _scrollToBottom();
-    }
+        });
+        _scrollToBottom();
+      }
+    } catch (_) {}
   }
 
   Future<void> _saveHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    final List<String> historyList = _messages.map((m) => jsonEncode({'text': m.text, 'isUser': m.isUser})).toList();
-    await prefs.setStringList('chat_history', historyList);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final List<String> historyList = _messages
+          .map(
+            (m) => jsonEncode({
+              'text': m.text,
+              'isUser': m.isUser,
+              if (m.tierBadge != null) 'tierBadge': m.tierBadge,
+              if (m.provenanceNote != null) 'provenanceNote': m.provenanceNote,
+            }),
+          )
+          .toList();
+      await prefs.setStringList(_historyPrefsKey, historyList);
+    } catch (_) {}
   }
 
   Future<void> _deleteHistory() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('chat_history');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_historyPrefsKey);
+    } catch (_) {}
+    if (!mounted) return;
     setState(() {
       _messages.clear();
       _messages.add(
         ChatMessage(
-          text: "History deleted. How can I help you?",
+          text: 'Chat history cleared. Ask any RF question or Smith Chart command.',
           isUser: false,
+          tierBadge: _activeTier.shortLabel,
         ),
       );
     });
@@ -91,298 +147,136 @@ class _AiAssistantPanelState extends State<AiAssistantPanel> {
 
   @override
   void dispose() {
-    widget.state.removeListener(_checkState);
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-  void _checkState() {
-    // Optional: Proactive alerts
-  }
-
-  void _handleSubmitted(String text) {
-    if (text.trim().isEmpty) return;
+  Future<void> _handleSubmitted(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || _isThinking) return;
 
     setState(() {
-      _messages.add(ChatMessage(text: text, isUser: true));
+      _messages.add(ChatMessage(text: trimmed, isUser: true));
+      _isThinking = true;
     });
     _controller.clear();
-    _saveHistory();
+    await _saveHistory();
     _scrollToBottom();
 
-    _processAiResponse(text);
-  }
-
-  void _processAiResponse(String text) async {
-    debugPrint("AI Processing: $text");
-
-    // 1. Process via Local NLP & Model Engine
-    final localResult = NLPEngine.process(text, isExamMode: widget.state.isExamMode);
-
-    if (localResult.type != IntentType.unknown) {
-      if (localResult.type == IntentType.solve) {
-        _handleSolveIntent(localResult);
-      } else {
-        _executeLocalCommand(localResult);
-      }
-      return;
-    }
-
-    // 2. Default Fallback (Rule-based)
-    setState(() {
-      _messages.add(
-        ChatMessage(
-          text:
-              "I'm specialized in RF matching. Try asking 'What is VSWR?' or 'Solve this load'.",
-          isUser: false,
-        ),
-      );
-    });
-    _saveHistory();
-    _scrollToBottom();
-  }
-
-  void _handleSolveIntent(NIpResult result) {
-    if (widget.state.elements.isEmpty) {
-      setState(() {
-        _messages.add(
-          ChatMessage(
-            text: "Please add a load first before solving.",
-            isUser: false,
-          ),
-        );
-      });
-      return;
-    }
-
-    // Find the first load element
-    LoadElement? load;
-    try {
-      load =
-          widget.state.elements.firstWhere((e) => e is LoadElement)
-              as LoadElement;
-    } catch (_) {
-      load = null;
-    }
-
-    if (load == null) {
-      setState(() {
-        _messages.add(
-          ChatMessage(
-            text: "I couldn't find a Load to match. Please 'Add Load' first.",
-            isUser: false,
-          ),
-        );
-      });
-      return;
-    }
-
-    bool isDoubleStub = widget.state.matchingMode == MatchingMode.doubleStub;
-    final zL = Complex(load.value, load.imaginaryValue);
-    final recommendations = LocalModelEngine.solveForLoad(
-      zL,
-      widget.state.zo,
-      widget.state.frequency,
-      isDoubleStub: isDoubleStub,
-      doubleStubSpacing: widget.state.doubleStubSpacing,
+    final snapshot = CircuitContextSnapshot.fromState(widget.state);
+    final response = await _tutor.ask(
+      query: trimmed,
+      snapshot: snapshot,
+      language: _language,
+      mode: _pedagogy,
+      tryLocalLlm: _deviceStatus?.modelLoaded ?? false,
     );
 
-    // 1. Add Message
-    setState(() {
-      _messages.add(ChatMessage(text: result.response, isUser: false));
-      _messages.add(
-        ChatMessage(text: LocalModelEngine.getReasoning(zL, isDoubleStub: isDoubleStub), isUser: false),
-      );
-    });
+    if (!mounted) return;
 
-    // 2. Add Elements
-    for (var element in recommendations) {
-      widget.state.addElement(element);
-    }
+    Widget? actionWidget;
 
-    _saveHistory();
-    _scrollToBottom();
-  }
-
-  void _executeLocalCommand(NIpResult result) {
-    if (result.type == IntentType.command) {
-      bool hasChanges = false;
-      
-      if (result.zo != null) {
-        widget.state.updateZo(result.zo!);
-        hasChanges = true;
-      }
-
-      if (result.frequency != null) {
-        widget.state.updateFrequency(result.frequency!);
-        hasChanges = true;
-      }
-      
-      if (result.elementsToAdd != null) {
-        for (var element in result.elementsToAdd!) {
-          if (element is LoadElement) {
-            widget.state.elements.clear();
-            widget.state.addElement(element);
-          } else {
+    // Handle explicit interactive Studio commands cleanly
+    final cmd = response.studioCommandResult;
+    if (cmd != null) {
+      if (cmd.type == IntentType.command) {
+        if (cmd.zo != null) widget.state.updateZo(cmd.zo!);
+        if (cmd.frequency != null) widget.state.updateFrequency(cmd.frequency!);
+        if (cmd.elementsToAdd != null) {
+          for (final element in cmd.elementsToAdd!) {
+            if (element is LoadElement) {
+              widget.state.elements.clear();
+            }
             widget.state.addElement(element);
           }
         }
-        hasChanges = true;
+        actionWidget = const Row(
+          children: [
+            Icon(Icons.check_circle, color: Colors.green, size: 16),
+            SizedBox(width: 6),
+            Expanded(child: Text('Applied command to active circuit.', style: TextStyle(fontSize: 12))),
+          ],
+        );
+      } else if (cmd.type == IntentType.example) {
+        actionWidget = Column(
+          children: [
+            _buildExampleButton('Transmission Line', 'transmission_line'),
+            _buildExampleButton('Single Stub Matching', 'single_stub'),
+            _buildExampleButton('Double Stub Matching', 'double_stub'),
+          ],
+        );
+      } else if (cmd.type == IntentType.reverseSolve) {
+        widget.state.loadLabQuestion(cmd.zo ?? widget.state.zo, [
+          LoadElement(value: cmd.zlR ?? 50, imaginaryValue: cmd.zlX ?? 0),
+        ]);
+      } else if (cmd.type == IntentType.labQuestion) {
+        final zL = Complex(cmd.zlR ?? 50, cmd.zlX ?? 0);
+        final zo = cmd.zo ?? widget.state.zo;
+        final sols = cmd.isDoubleStub == true
+            ? RFSolver.solveDoubleStub(zL, zo, cmd.frequency ?? widget.state.frequency, 0.125)
+            : RFSolver.solveSingleStub(zL, zo, cmd.frequency ?? widget.state.frequency);
+        final List<CircuitElement> newElements = [
+          LoadElement(value: zL.real, imaginaryValue: zL.imaginary),
+          if (sols.isNotEmpty) ...sols.first,
+        ];
+        if (cmd.frequency != null) widget.state.updateFrequency(cmd.frequency!);
+        widget.state.loadLabQuestion(zo, newElements);
       }
-      
-      if (hasChanges) {
-        setState(() {
-          _messages.add(
-            ChatMessage(
-              text: result.response,
-              isUser: false,
-              actionWidget: const Icon(
-                Icons.check_circle,
-                color: Colors.green,
-                size: 16,
-              ),
-            ),
+    } else if (response.requiresUserConfirmationForCircuitEdit &&
+        response.suggestedElementsToAdd != null &&
+        response.suggestedElementsToAdd!.isNotEmpty) {
+      // Never mutate circuit from Q&A without explicit user confirmation.
+      actionWidget = ElevatedButton.icon(
+        icon: const Icon(Icons.playlist_add_check, size: 16),
+        label: const Text('Apply Suggested Match to Chart'),
+        onPressed: () {
+          final z0 = response.suggestedZ0 ?? widget.state.zo;
+          final existingLoad = widget.state.elements.isNotEmpty && widget.state.elements.first is LoadElement
+              ? widget.state.elements.first as LoadElement
+              : LoadElement(value: z0);
+          widget.state.pushUndoSnapshot();
+          widget.state.loadLabQuestion(z0, [
+            existingLoad,
+            ...response.suggestedElementsToAdd!,
+          ]);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Applied verified matching circuit to Smith Chart.')),
           );
-        });
-      }
-    } else if (result.type == IntentType.solve) {
-      _handleSolveIntent(result);
-    } else if (result.type == IntentType.example) {
-      _showExampleOptions();
-    } else if (result.type == IntentType.labQuestion) {
-      // Apply frequency first if parsed
-      if (result.frequency != null) {
-        widget.state.updateFrequency(result.frequency!);
-      }
-      final double activeFreq = widget.state.frequency;
-      final double activeZo = result.zo ?? widget.state.zo;
-
-      List<CircuitElement> newElements = [
-        LoadElement(value: result.zlR ?? 50, imaginaryValue: result.zlX ?? 0)
-      ];
-
-      if (result.isDoubleStub == true) {
-        // Double-stub: use analytic solver for correct initial values
-        final zL = Complex(result.zlR ?? 50, result.zlX ?? 0);
-        final solutions = RFSolver.solveDoubleStub(zL, activeZo, activeFreq, 0.125);
-
-        if (solutions.isNotEmpty) {
-          final best = solutions.reduce((a, b) {
-            final dA = a[0].value + a[2].value;
-            final dB = b[0].value + b[2].value;
-            return dA <= dB ? a : b;
-          });
-          newElements.addAll(best);
-        } else {
-          // Fallback to placeholders if forbidden region
-          newElements.add(ShortStub(
-            id: 'ai_ds_stub1_${DateTime.now().millisecond}',
-            length: 0.10,
-            isElectricalLength: true,
-          ));
-          newElements.add(TransmissionLine(
-            id: 'ai_ds_line_${DateTime.now().millisecond}',
-            length: 0.125,
-            isElectricalLength: true,
-          ));
-          newElements.add(ShortStub(
-            id: 'ai_ds_stub2_${DateTime.now().millisecond}',
-            length: 0.10,
-            isElectricalLength: true,
-          ));
-        }
-      } else {
-        // Single-stub: use analytic solver for correct initial values
-        final zL = Complex(result.zlR ?? 50, result.zlX ?? 0);
-        final solutions = RFSolver.solveSingleStub(zL, activeZo, activeFreq);
-
-        if (solutions.isNotEmpty) {
-          // Use the solution with the shorter stub distance (textbook convention)
-          final best = solutions.reduce((a, b) {
-            final dA = (a[0] as TransmissionLine).value;
-            final dB = (b[0] as TransmissionLine).value;
-            return dA <= dB ? a : b;
-          });
-          newElements.addAll(best);
-        } else {
-          // Fallback to placeholders
-          newElements.add(TransmissionLine(
-            id: 'ai_ss_line_${DateTime.now().millisecond}',
-            length: 0.15,
-            isElectricalLength: true,
-          ));
-          newElements.add(ShortStub(
-            id: 'ai_ss_stub_${DateTime.now().millisecond}',
-            length: 0.15,
-            isElectricalLength: true,
-          ));
-        }
-      }
-
-      widget.state.loadLabQuestion(activeZo, newElements);
-
-      setState(() {
-        _messages.add(ChatMessage(text: result.response, isUser: false));
-      });
-    } else if (result.type == IntentType.analysis || result.type == IntentType.reverseSolve) {
-      // Just load the target load onto the chart without any matching network
-      List<CircuitElement> newElements = [
-        LoadElement(value: result.zlR ?? 50, imaginaryValue: result.zlX ?? 0)
-      ];
-      widget.state.loadLabQuestion(result.zo ?? 50.0, newElements);
-
-      setState(() {
-        _messages.add(ChatMessage(text: result.response, isUser: false));
-      });
-    } else {
-      // Default fallback for any intents that forgot to add a message
-      if (result.response.isNotEmpty) {
-        setState(() {
-          _messages.add(ChatMessage(text: result.response, isUser: false));
-        });
-      }
+        },
+      );
     }
-    _saveHistory();
-    _scrollToBottom();
-  }
 
-  void _showExampleOptions() {
     setState(() {
+      _activeTier = response.tierUsed;
+      _isThinking = false;
       _messages.add(
         ChatMessage(
-          text:
-              "I can show you specific matching examples. Which one interests you?",
+          text: response.markdown,
           isUser: false,
-          actionWidget: Column(
-            children: [
-              _buildExampleButton("Transmission Line", "transmission_line"),
-              _buildExampleButton("Single Stub Matching", "single_stub"),
-              _buildExampleButton("Double Stub Matching", "double_stub"),
-            ],
-          ),
+          tierBadge: response.tierUsed.shortLabel,
+          provenanceNote: response.provenanceNote,
+          actionWidget: actionWidget,
         ),
       );
     });
+    await _saveHistory();
+    _scrollToBottom();
   }
 
   Widget _buildExampleButton(String label, String type) {
     return Padding(
-      padding: const EdgeInsets.only(top: 8.0),
+      padding: const EdgeInsets.only(top: 6),
       child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Theme.of(context).colorScheme.secondary,
-          foregroundColor: Colors.white,
-          minimumSize: const Size(double.infinity, 36),
-        ),
+        style: ElevatedButton.styleFrom(minimumSize: const Size(double.infinity, 34)),
         onPressed: () {
           widget.state.loadExample(type);
           setState(() {
             _messages.add(
               ChatMessage(
-                text:
-                    "Applied the **$label** example to your workspace! Check the Smith Chart and Schematic.",
+                text: 'Applied **$label** example to your Smith Chart.',
                 isUser: false,
+                tierBadge: TutorExecutionTier.deterministicSolver.shortLabel,
               ),
             );
           });
@@ -392,12 +286,107 @@ class _AiAssistantPanelState extends State<AiAssistantPanel> {
     );
   }
 
+  Future<void> _showLocalModelDialog() async {
+    await _refreshHardwareStatus();
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final st = _deviceStatus;
+          return AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.memory_outlined),
+                SizedBox(width: 8),
+                Expanded(child: Text('On-Device GGUF Model Pack (Optional)')),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      st == null
+                          ? 'Inspecting device hardware...'
+                          : st.platformSupported
+                              ? 'Hardware: ${st.hardwareName}\n'
+                                  'Free RAM: ${st.freeRamMb > 0 ? '${st.freeRamMb} MB' : 'Unknown'} | '
+                                  'Vulkan GPU: ${st.gpuVulkanSupported ? 'Yes (layers=${st.recommendedGpuLayers})' : 'CPU mode'}\n'
+                                  'Active Model: ${st.modelLoaded ? (st.loadedModelName ?? 'Loaded') : 'None (Using Mode B/C Offline Engine)'}'
+                              : 'Current Runtime: ${st.hardwareName}\n'
+                                  'Native llama.cpp inference runs only on compatible Android ARM64 builds.\n'
+                                  'Mode B (Bundled RF Knowledge Base) + Mode C (Pure Dart RF Solver) remain 100% active offline.',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    if (st?.lastError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(st!.lastError!, style: const TextStyle(color: Colors.amber, fontSize: 12)),
+                    ],
+                    const SizedBox(height: 12),
+                    const Text('Compatible Open-Weight Quantized Models (Import .gguf):',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 6),
+                    for (final rec in recommendedOfflineModels)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          '• ${rec.name} (${rec.license}, ${rec.approxSize}, ${rec.minFreeRam})\n  ${rec.strengths}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              if (st?.modelLoaded == true)
+                TextButton(
+                  onPressed: () async {
+                    await OnDeviceLlmService.instance.unloadModel();
+                    await _refreshHardwareStatus();
+                    setModalState(() {});
+                  },
+                  child: const Text('Unload Model'),
+                ),
+              if (st?.platformSupported == true)
+                FilledButton.icon(
+                  icon: const Icon(Icons.folder_open, size: 16),
+                  label: const Text('Import .gguf File'),
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.any);
+                    final path = picked?.files.single.path;
+                    if (path == null || !path.toLowerCase().endsWith('.gguf')) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Please select a valid .gguf model file.')),
+                        );
+                      }
+                      return;
+                    }
+                    await OnDeviceLlmService.instance.loadModelFromPath(path);
+                    await _refreshHardwareStatus();
+                    setModalState(() {});
+                  },
+                ),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
       }
@@ -407,81 +396,154 @@ class _AiAssistantPanelState extends State<AiAssistantPanel> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppTheme.primary(context);
+
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(
         children: [
-          // Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: const Color(0xFF6200EE),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            color: AppTheme.navyDeep,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(Icons.chat_bubble, color: Colors.white),
-                const SizedBox(width: 8),
-                const Text(
-                  "AI ASSISTANT",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  children: [
+                    const Icon(Icons.psychology, color: AppTheme.tealPrimaryDark, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'OFFLINE RF TUTOR',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.memory, color: Colors.white70, size: 19),
+                      onPressed: _showLocalModelDialog,
+                      tooltip: 'On-Device LLM Settings (.gguf)',
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.delete_outline, color: Colors.white70, size: 19),
+                      onPressed: _deleteHistory,
+                      tooltip: 'Clear History',
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, color: Colors.white, size: 20),
+                      onPressed: widget.onClose,
+                    ),
+                  ],
                 ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.white),
-                  onPressed: _deleteHistory,
-                  tooltip: 'Delete History',
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  onPressed: widget.onClose,
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppTheme.tealPrimaryDark.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        _activeTier.shortLabel,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppTheme.tealPrimaryDark, fontSize: 10, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    DropdownButton<TutorLanguage>(
+                      value: _language,
+                      dropdownColor: AppTheme.navySurface,
+                      underline: const SizedBox.shrink(),
+                      isDense: true,
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      items: const [
+                        DropdownMenuItem(value: TutorLanguage.english, child: Text('English')),
+                        DropdownMenuItem(value: TutorLanguage.tamil, child: Text('தமிழ்')),
+                        DropdownMenuItem(value: TutorLanguage.tanglish, child: Text('Tanglish')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _language = v);
+                      },
+                    ),
+                    DropdownButton<TutorPedagogyMode>(
+                      value: _pedagogy,
+                      dropdownColor: AppTheme.navySurface,
+                      underline: const SizedBox.shrink(),
+                      isDense: true,
+                      style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      items: const [
+                        DropdownMenuItem(value: TutorPedagogyMode.standard, child: Text('Standard')),
+                        DropdownMenuItem(value: TutorPedagogyMode.beginner, child: Text('Beginner')),
+                        DropdownMenuItem(value: TutorPedagogyMode.stepByStep, child: Text('Steps')),
+                        DropdownMenuItem(value: TutorPedagogyMode.hint, child: Text('Hint')),
+                        DropdownMenuItem(value: TutorPedagogyMode.viva, child: Text('Viva')),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setState(() => _pedagogy = v);
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-
-          // Messages List
           Expanded(
             child: ListView.builder(
               controller: _scrollController,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(12),
               itemCount: _messages.length,
-              itemBuilder: (ctx, i) {
-                final msg = _messages[i];
-                return _buildMessageBubble(msg);
-              },
+              itemBuilder: (ctx, i) => _buildMessageBubble(_messages[i], isDark, primary),
             ),
           ),
-
+          if (_isThinking)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: LinearProgressIndicator(minHeight: 2),
+            ),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              children: [
+                _quickPromptChip('Analyze my current circuit'),
+                _quickPromptChip('Solve single-stub matching'),
+                _quickPromptChip('Compare Pi and T matching'),
+                _quickPromptChip('Generate viva questions'),
+              ],
+            ),
+          ),
           const Divider(height: 1),
-
-          // Input Field
           Padding(
-            padding: const EdgeInsets.all(8.0),
+            padding: const EdgeInsets.all(8),
             child: Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: _controller,
                     decoration: InputDecoration(
-                      hintText: "Type a command or question...",
+                      hintText: 'Ask RF question, command, or verify answer...',
+                      hintStyle: const TextStyle(fontSize: 12),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
+                        borderRadius: BorderRadius.circular(20),
                         borderSide: BorderSide.none,
                       ),
                       filled: true,
-                      fillColor: isDark ? Colors.white10 : Colors.grey[200],
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
+                      fillColor: isDark ? Colors.white10 : Colors.grey.shade200,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     ),
                     onSubmitted: _handleSubmitted,
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 CircleAvatar(
-                  backgroundColor: const Color(0xFF6200EE),
+                  backgroundColor: primary,
                   child: IconButton(
                     icon: const Icon(Icons.send, color: Colors.white, size: 18),
                     onPressed: () => _handleSubmitted(_controller.text),
@@ -495,52 +557,63 @@ class _AiAssistantPanelState extends State<AiAssistantPanel> {
     );
   }
 
-  Widget _buildMessageBubble(ChatMessage msg) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+  Widget _quickPromptChip(String prompt) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ActionChip(
+        visualDensity: VisualDensity.compact,
+        label: Text(prompt, style: const TextStyle(fontSize: 11)),
+        onPressed: () => _handleSubmitted(prompt),
+      ),
+    );
+  }
+
+  Widget _buildMessageBubble(ChatMessage msg, bool isDark, Color primary) {
     return Align(
       alignment: msg.isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        constraints: const BoxConstraints(maxWidth: 280),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 10),
+        constraints: const BoxConstraints(maxWidth: 300),
+        padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(
-          color: msg.isUser
-              ? Theme.of(context).colorScheme.primary
-              : (isDark ? Colors.white12 : Colors.grey[200]),
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(12),
-            topRight: const Radius.circular(12),
-            bottomLeft: Radius.circular(msg.isUser ? 12 : 0),
-            bottomRight: Radius.circular(msg.isUser ? 0 : 12),
-          ),
+          color: msg.isUser ? primary : (isDark ? Colors.white12 : Colors.grey.shade100),
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (!msg.isUser && msg.tierBadge != null) ...[
+              Text(
+                msg.tierBadge!,
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: primary),
+              ),
+              const SizedBox(height: 4),
+            ],
             MarkdownBody(
               data: msg.text,
               styleSheet: MarkdownStyleSheet(
                 p: TextStyle(
-                  color: msg.isUser
-                      ? Colors.white
-                      : Theme.of(context).textTheme.bodyLarge?.color,
+                  color: msg.isUser ? Colors.white : Theme.of(context).textTheme.bodyLarge?.color,
                   fontSize: 13,
                 ),
                 strong: TextStyle(
-                  color: msg.isUser
-                      ? Colors.white
-                      : Theme.of(context).textTheme.titleSmall?.color,
+                  color: msg.isUser ? Colors.white : Theme.of(context).textTheme.titleSmall?.color,
                   fontWeight: FontWeight.bold,
                   fontSize: 13,
                 ),
                 listBullet: TextStyle(
-                  color: msg.isUser
-                      ? Colors.white
-                      : Theme.of(context).textTheme.bodyLarge?.color,
+                  color: msg.isUser ? Colors.white : Theme.of(context).textTheme.bodyLarge?.color,
                   fontSize: 13,
                 ),
               ),
             ),
+            if (msg.provenanceNote != null && !msg.isUser) ...[
+              const SizedBox(height: 6),
+              Text(
+                msg.provenanceNote!,
+                style: const TextStyle(fontSize: 10, fontStyle: FontStyle.italic, color: Colors.grey),
+              ),
+            ],
             if (msg.actionWidget != null) ...[
               const SizedBox(height: 8),
               msg.actionWidget!,

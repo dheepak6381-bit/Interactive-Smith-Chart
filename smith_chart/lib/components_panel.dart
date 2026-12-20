@@ -411,7 +411,7 @@ class ComponentsPanel extends StatelessWidget {
     Function(double, double) onValues,
   ) {
     final controller1 = TextEditingController();
-    final controller2 = TextEditingController(text: "1.0"); // Default VF
+    final controller2 = TextEditingController(text: label2.contains('Velocity') ? '1.0' : '0.0');
 
     showDialog(
       context: context,

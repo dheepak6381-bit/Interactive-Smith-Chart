@@ -1,7 +1,7 @@
 name: smith_chart
-description: "A new Flutter project."
+description: "SMITH CHART.IO 3.0 — Offline-First RF Engineering, Matching & Virtual Laboratory Platform"
 publish_to: 'none'
-version: 0.1.0
+version: 3.0.0+1
 
 environment:
   sdk: ^3.9.2
@@ -10,19 +10,24 @@ dependencies:
   flutter:
     sdk: flutter
   complex: ^0.8.0
-  http: ^1.2.1
-  google_generative_ai: ^0.4.0
   flutter_markdown: ^0.7.5
   provider: ^6.1.2
   shared_preferences: ^2.2.3
   firebase_core: ^3.0.0
   firebase_auth: ^5.0.0
   cloud_firestore: ^5.6.12
+  cloud_functions: ^5.1.0
   flutter_animate: ^4.5.2
   go_router: ^17.2.3
   file_picker: ^8.0.0
   pdf: ^3.11.0
   printing: ^5.11.1
+  sqflite: ^2.4.2
+  sqflite_common_ffi_web: ^1.0.2
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  share_plus: ^12.0.2
+  llama_flutter_android: ^0.2.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -44,3 +49,21 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/data/
+    - assets/sample_data/
+    - assets/fonts/Roboto-Regular.ttf
+    - assets/fonts/Roboto-Bold.ttf
+    - assets/fonts/NotoSansMath-Regular.ttf
+    - assets/fonts/NotoSansTamil-Regular.ttf
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto-Regular.ttf
+        - asset: assets/fonts/Roboto-Bold.ttf
+          weight: 700
+    - family: NotoSansMath
+      fonts:
+        - asset: assets/fonts/NotoSansMath-Regular.ttf
+    - family: NotoSansTamil
+      fonts:
+        - asset: assets/fonts/NotoSansTamil-Regular.ttf

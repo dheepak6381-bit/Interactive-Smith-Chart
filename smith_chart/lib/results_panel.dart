@@ -1,12 +1,13 @@
+import 'package:complex/complex.dart';
 import 'package:flutter/material.dart';
-import 'dart:math' as math;
-import 'package:smith_chart/state/circuit_state.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:smith_chart/core/rf/rf_engine.dart';
 import 'package:smith_chart/models/circuit_element.dart';
+import 'package:smith_chart/state/circuit_state.dart';
+import 'package:smith_chart/theme/app_colors.dart';
+import 'package:smith_chart/theory_generator.dart';
 import 'package:smith_chart/ui/glass_panel.dart';
 import 'package:smith_chart/ui/tuning_knob.dart';
-import 'package:smith_chart/theory_generator.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
-
 import 'package:smith_chart/ui/wave_visualizer.dart';
 
 class ResultsPanel extends StatelessWidget {
@@ -16,20 +17,27 @@ class ResultsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final zIn = state.inputImpedance;
-    final yIn = state.admittance;
-    final gamma = state.reflectionCoefficient;
-    final vswr = state.vswr;
-    final returnLoss = state.returnLoss;
+    final eval = state.evaluation;
+    final ref = eval.reflection;
+    final pwr = eval.power;
+    final verification = state.verificationReport;
 
-    // Find last tunable element
     CircuitElement? bufferElement;
     if (state.elements.length > 1) {
       bufferElement = state.elements.last;
     }
 
+    final vswrVal = ref.vswr.numericValue;
+    final Color vswrColor = ref.vswr.isFinite && vswrVal != null
+        ? (vswrVal < 1.5
+            ? Colors.green[700]!
+            : (vswrVal < 3.0 ? Colors.orange[800]! : Colors.red[700]!))
+        : Colors.red[700]!;
+
+    final sweepRes = state.isSweepEnabled ? state.sweepResult : null;
+
     return GlassPanel(
-      opacity: 0.8, // More opaque usage for Light Theme
+      opacity: 0.85,
       child: ListView(
         children: [
           Row(
@@ -37,7 +45,7 @@ class ResultsPanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.analytics, color: Color(0xFF0055FF)),
+                  Icon(Icons.analytics, color: AppTheme.primary(context)),
                   const SizedBox(width: 8),
                   Text(
                     'ANALYSIS',
@@ -50,86 +58,82 @@ class ResultsPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              // View Toggle
               Row(
                 children: [
-                  const Text(
-                    "Z",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
+                  const Text('Z', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                   Switch(
                     value: state.isAdmittanceView,
-                    activeThumbColor: const Color(0xFFD50055),
-                    onChanged: (val) => state.toggleAdmittanceView(),
+                    activeThumbColor: AppTheme.warning(context),
+                    onChanged: (_) => state.toggleAdmittanceView(),
                   ),
-                  const Text(
-                    "Y",
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                  ),
+                  const Text('Y', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          // Direction Toggle (WTG/WTL)
+          const SizedBox(height: 4),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              const Text(
-                "WTG",
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue),
-              ),
+              const Text('WTG', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.blue)),
               Switch(
                 value: !state.isTowardsGenerator,
                 activeThumbColor: Colors.orange,
                 onChanged: (_) => state.toggleDirection(),
               ),
-              const Text(
-                "WTL",
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.orange),
-              ),
+              const Text('WTL', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.orange)),
             ],
           ),
-          const Divider(color: Colors.black12),
+          if (state.lastWarning != null) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.amber.withValues(alpha: 0.15),
+                border: Border.all(color: Colors.amber.shade700),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber, size: 16, color: Colors.amber.shade800),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.lastWarning!,
+                      style: TextStyle(fontSize: 11, color: Colors.amber.shade900),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          Divider(color: AppTheme.borderSubtle(context)),
 
-          // 1. LIVE TUNING
           if (bufferElement != null) ...[
             Container(
-              margin: const EdgeInsets.only(bottom: 20),
+              margin: const EdgeInsets.only(bottom: 16),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                border: Border.all(
-                  color: const Color(0xFFD50055).withValues(alpha: 0.3),
-                ),
+                border: Border.all(color: AppTheme.primary(context).withValues(alpha: 0.35)),
                 borderRadius: BorderRadius.circular(12),
-                color: const Color(0xFFD50055).withValues(alpha: 0.05),
+                color: AppTheme.primary(context).withValues(alpha: 0.06),
               ),
               child: Column(
                 children: [
                   Text(
-                    "LIVE TUNE: ${bufferElement.displayName.toUpperCase()}",
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Color(0xFFD50055),
-                      letterSpacing: 1.2,
-                    ),
+                    'LIVE TUNE: ${bufferElement.displayName.toUpperCase()}',
+                    style: TextStyle(fontSize: 10, color: AppTheme.primary(context), letterSpacing: 1.2),
                   ),
                   const SizedBox(height: 10),
                   TuningKnob(
                     value: bufferElement.value,
                     min: 0.0,
-                    max: bufferElement.value * 3.0 > 10.0
-                        ? bufferElement.value * 3.0
-                        : 10.0,
+                    max: bufferElement.value * 3.0 > 10.0 ? bufferElement.value * 3.0 : 10.0,
                     label: bufferElement.unit,
-                    onDragStart: () {
-                      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                      state.pushUndoSnapshot();
-                    },
+                    onDragStart: () => state.pushUndoSnapshot(),
                     onChanged: (val) {
                       bufferElement!.value = val;
-                      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-                      state.notifyListeners();
+                      state.notifyValueChanged();
                     },
                   ),
                 ],
@@ -137,232 +141,290 @@ class ResultsPanel extends StatelessWidget {
             ),
           ],
 
-
-          // 3. VSWR & RL
           _buildResultTile(
             'Target Input Impedance (Target Zin)',
-            '${state.targetZin.real.toStringAsFixed(2)} ${state.targetZin.imaginary >= 0 ? "+" : "-"} j${state.targetZin.imaginary.abs().toStringAsFixed(2)} Ω',
+            ComplexMath.formatRect(state.targetZin, decimals: 2, unit: 'Ω'),
             context: context,
             textColor: Colors.orange[800],
           ),
-          
           _buildResultTile(
             'Current Impedance (Zin)',
-            '${zIn.real.toStringAsFixed(2)} ${zIn.imaginary >= 0 ? "+" : "-"} j${zIn.imaginary.abs().toStringAsFixed(2)} Ω',
+            eval.inputImpedance.format(decimals: 2, unit: 'Ω'),
             context: context,
           ),
-          if (state.isAdmittanceView)
+          _buildResultTile(
+            'Normalized Impedance (z = Z/Z0)',
+            eval.normalizedInputImpedance.format(decimals: 3, unit: ''),
+            context: context,
+          ),
+          if (state.isAdmittanceView) ...[
             _buildResultTile(
-              'Admittance (Yin)',
-              '${(yIn.real * 1000).toStringAsFixed(1)} ${yIn.imaginary >= 0 ? "+" : "-"} j${(yIn.imaginary.abs() * 1000).toStringAsFixed(1)} mS',
+              'Physical Admittance (Y = 1/Z)',
+              eval.inputAdmittance.isFinite
+                  ? ComplexMath.formatRect(
+                      eval.inputAdmittance.value! * const Complex(1000, 0),
+                      decimals: 2,
+                      unit: 'mS',
+                    )
+                  : eval.inputAdmittance.format(unit: 'S'),
               textColor: Colors.purple,
               context: context,
             ),
+            _buildResultTile(
+              'Normalized Admittance (y = Z0/Z)',
+              eval.normalizedInputAdmittance.format(decimals: 3, unit: ''),
+              textColor: Colors.purple[700],
+              context: context,
+            ),
+          ],
 
           Row(
             children: [
               Expanded(
                 child: _buildResultTile(
                   'VSWR (S)',
-                  vswr >= 999 ? "∞" : vswr.toStringAsFixed(2),
-                  textColor: vswr < 1.5
-                      ? Colors.green[700]
-                      : (vswr < 3.0 ? Colors.orange[800] : Colors.red[700]),
+                  ref.vswr.format(decimals: 3),
+                  textColor: vswrColor,
                   context: context,
                 ),
               ),
               Expanded(
                 child: _buildResultTile(
                   'Return Loss (RL)',
-                  '${returnLoss.toStringAsFixed(2)} dB',
+                  ref.returnLossDb.format(decimals: 2, unit: 'dB'),
                   context: context,
                 ),
               ),
             ],
           ),
-
-          _buildResultTile(
-            'Reflection Coeff (Γ or ρ)',
-            '${gamma.abs().toStringAsFixed(3)} ∠ ${(gamma.argument() * 180 / math.pi).toStringAsFixed(1)}°',
-            context: context,
+          Row(
+            children: [
+              Expanded(
+                child: _buildResultTile(
+                  'S11 Magnitude (dB)',
+                  ref.s11Db.format(decimals: 2, unit: 'dB', infinityLabel: '-∞ dB'),
+                  context: context,
+                ),
+              ),
+              Expanded(
+                child: _buildResultTile(
+                  'Reflection Coeff (Γ)',
+                  ComplexMath.formatPolar(ref.gamma, magDecimals: 3, angleDecimals: 1),
+                  context: context,
+                ),
+              ),
+            ],
           ),
           Row(
             children: [
               Expanded(
                 child: _buildResultTile(
                   'Distance to Vmax (d_max)',
-                  '${state.distanceToVoltageMax.toStringAsFixed(3)} λ',
+                  ref.distanceToVmaxLambda.format(decimals: 3, unit: 'λ'),
                   context: context,
                 ),
               ),
               Expanded(
                 child: _buildResultTile(
                   'Distance to Vmin (d_min)',
-                  '${state.distanceToVoltageMin.toStringAsFixed(3)} λ',
+                  ref.distanceToVminLambda.format(decimals: 3, unit: 'λ'),
                   context: context,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
-              backgroundColor: Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: 0.1),
+              backgroundColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
               foregroundColor: Theme.of(context).colorScheme.primary,
-              side: BorderSide(
-                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-              ),
-              minimumSize: const Size(double.infinity, 45),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
+              side: BorderSide(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
+              minimumSize: const Size(double.infinity, 44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
             onPressed: () => _showDetailedAnalysis(context),
             icon: const Icon(Icons.auto_stories, size: 18),
-            label: const Text(
-              "VIEW DETAILED ANALYSIS",
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-            ),
+            label: const Text('VIEW DETAILED ANALYSIS', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
           ),
-          const SizedBox(height: 12),
-          // Wave Simulation Button
-          if (state.elements.any(
-            (e) =>
-                e.type == ElementType.transmissionLine ||
-                e.type == ElementType.shortStub ||
-                e.type == ElementType.openStub,
-          ))
+          const SizedBox(height: 10),
+          if (state.elements.any((e) =>
+              e.type == ElementType.transmissionLine ||
+              e.type == ElementType.shortStub ||
+              e.type == ElementType.openStub))
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.green.withValues(alpha: 0.1),
                 foregroundColor: Colors.green,
                 side: BorderSide(color: Colors.green.withValues(alpha: 0.3)),
-                minimumSize: const Size(double.infinity, 45),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
+                minimumSize: const Size(double.infinity, 44),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
               onPressed: () => _showWaveSimulation(context),
               icon: const Icon(Icons.waves, size: 18),
-              label: const Text(
-                "SIMULATE STANDING WAVE",
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
-              ),
+              label: const Text('SIMULATE STANDING WAVE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
             ),
-          const SizedBox(height: 24),
+
+          const SizedBox(height: 20),
           Text(
-            'POWER & EFFICIENCY',
+            'POWER & MISMATCH METRICS',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
               color: Theme.of(context).colorScheme.primary,
-              letterSpacing: 1.5,
+              letterSpacing: 1.4,
             ),
           ),
-          const Divider(color: Colors.black12),
+          Divider(color: AppTheme.borderSubtle(context)),
           Row(
             children: [
               Expanded(
                 child: _buildResultTile(
-                  'Efficiency (η)',
-                  '${state.transmissionEfficiency.toStringAsFixed(1)} %',
+                  'Accepted Power (1−|Γ|²)',
+                  pwr.acceptedPowerPercent.format(decimals: 2, unit: '%'),
                   context: context,
-                  textColor: state.transmissionEfficiency > 90
+                  textColor: (pwr.acceptedPowerPercent.numericValue ?? 0) > 90
                       ? Colors.green
-                      : (state.transmissionEfficiency > 70
-                            ? Colors.orange
-                            : Colors.red),
+                      : ((pwr.acceptedPowerPercent.numericValue ?? 0) > 70 ? Colors.orange : Colors.red),
                 ),
               ),
               Expanded(
                 child: _buildResultTile(
-                  'Mismatch Loss (ML)',
-                  '${state.mismatchLoss.toStringAsFixed(2)} dB',
+                  'Reflected Power (|Γ|²)',
+                  pwr.reflectedPowerPercent.format(decimals: 2, unit: '%'),
                   context: context,
                 ),
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              "Maximizing efficiency reduces reflected power back to the source.",
-              style: TextStyle(
-                fontSize: 10,
-                color: Theme.of(context).hintColor,
-                fontStyle: FontStyle.italic,
-              ),
-            ),
+          _buildResultTile(
+            'Mismatch Loss (ML)',
+            pwr.mismatchLossDb.format(decimals: 3, unit: 'dB'),
+            context: context,
+          ),
+          Text(
+            'Note: Accepted power measures power entering the load terminals relative to incident power. '
+            'It does not include antenna radiation efficiency or external line/feed losses.',
+            style: TextStyle(fontSize: 10, color: Theme.of(context).hintColor, fontStyle: FontStyle.italic),
           ),
 
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           Text(
             'SYSTEM CONFIG',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey[700],
-              letterSpacing: 1.5,
-            ),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary(context), letterSpacing: 1.4),
           ),
-          const Divider(color: Colors.black12),
+          Divider(color: AppTheme.borderSubtle(context)),
           FrequencyInput(state: state),
           _buildSettingInput(
             context,
-            'System Zo (Ω)',
+            'System Z0 (Ω, real positive)',
             state.zo.toString(),
             (val) => state.updateZo(val),
           ),
-          const SizedBox(height: 24),
+
+          const SizedBox(height: 20),
           Text(
             'FREQUENCY SWEEP',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey[700],
-              letterSpacing: 1.5,
-            ),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textSecondary(context), letterSpacing: 1.4),
           ),
-          const Divider(color: Colors.black12),
+          Divider(color: AppTheme.borderSubtle(context)),
           SwitchListTile(
             title: const Text('Enable Sweep'),
             value: state.isSweepEnabled,
-            onChanged: (val) => state.toggleSweep(),
+            onChanged: (_) => state.toggleSweep(),
             contentPadding: EdgeInsets.zero,
             activeThumbColor: Theme.of(context).colorScheme.primary,
           ),
           if (state.isSweepEnabled) ...[
-            Text('Start: ${(state.sweepStartFreq / 1e9).toStringAsFixed(2)} GHz'),
+            SwitchListTile(
+              title: const Text('Physical-Length Mode', style: TextStyle(fontSize: 12)),
+              subtitle: Text(
+                state.physicalSweepMode
+                    ? 'Preserves physical length l (βl scales with f)'
+                    : 'Educational constant electrical length',
+                style: const TextStyle(fontSize: 10),
+              ),
+              value: state.physicalSweepMode,
+              onChanged: (v) => state.setPhysicalSweepMode(v),
+              contentPadding: EdgeInsets.zero,
+            ),
+            Text('Start: ${UnitConverter.formatFrequency(state.sweepStartFreq)}'),
             Slider(
-              value: state.sweepStartFreq,
-              min: 0.1 * 1e9,
-              max: 5.0 * 1e9,
+              value: state.sweepStartFreq.clamp(0.1e9, 5.0e9),
+              min: 0.1e9,
+              max: 5.0e9,
               onChanged: (val) {
                 if (val < state.sweepEndFreq) {
                   state.updateSweepRange(val, state.sweepEndFreq);
                 }
               },
             ),
-            Text('End: ${(state.sweepEndFreq / 1e9).toStringAsFixed(2)} GHz'),
+            Text('End: ${UnitConverter.formatFrequency(state.sweepEndFreq)}'),
             Slider(
-              value: state.sweepEndFreq,
-              min: 0.1 * 1e9,
-              max: 10.0 * 1e9,
+              value: state.sweepEndFreq.clamp(0.1e9, 10.0e9),
+              min: 0.1e9,
+              max: 10.0e9,
               onChanged: (val) {
                 if (val > state.sweepStartFreq) {
                   state.updateSweepRange(state.sweepStartFreq, val);
                 }
               },
             ),
-            if (state.bandwidthVswr2 > 0)
-              _buildResultTile(
-                'VSWR < 2 Bandwidth',
-                '${(state.bandwidthVswr2 / 1e6).toStringAsFixed(2)} MHz',
-                context: context,
+            if (sweepRes != null && sweepRes.passbands.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'VSWR ≤ ${state.sweepVswrThreshold.toStringAsFixed(1)} Passband(s):',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
               ),
+              ...sweepRes.passbands.map((b) {
+                final clipNote = (b.clippedAtStart || b.clippedAtEnd) ? ' (sweep-limited)' : '';
+                return Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '• ${UnitConverter.formatFrequency(b.startFreqHz)} – ${UnitConverter.formatFrequency(b.endFreqHz)} '
+                    '(BW = ${UnitConverter.formatFrequency(b.bandwidthHz)})$clipNote',
+                    style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                  ),
+                );
+              }),
+            ],
           ],
+
+          const SizedBox(height: 20),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            leading: const Icon(Icons.verified_user_outlined, size: 18),
+            title: const Text('TRUST & VERIFICATION', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+            subtitle: Text(verification.status.label, style: const TextStyle(fontSize: 11)),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Engine Version: ${verification.engineVersion}', style: const TextStyle(fontSize: 11)),
+                    Text('Formula Source: ${verification.formulaSource}', style: const TextStyle(fontSize: 11)),
+                    if (verification.roundTripImpedanceErrorOhm != null)
+                      Text(
+                        'Round-trip Z→Γ→Z Error: ${verification.roundTripImpedanceErrorOhm!.toStringAsExponential(2)} Ω',
+                        style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                      ),
+                    const SizedBox(height: 6),
+                    const Text('Assumptions:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    ...verification.assumptions.map((a) => Text('• $a', style: const TextStyle(fontSize: 10))),
+                    const SizedBox(height: 6),
+                    const Text('Limitations:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    ...verification.limitations.map((l) => Text('• $l', style: const TextStyle(fontSize: 10))),
+                    if (verification.warnings.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      const Text('Warnings:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.orange)),
+                      ...verification.warnings.map((w) => Text('• $w', style: const TextStyle(fontSize: 10, color: Colors.orange))),
+                    ],
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -374,28 +436,20 @@ class ResultsPanel extends StatelessWidget {
     Color? textColor,
     required BuildContext context,
   }) {
-    final effectiveColor =
-        textColor ??
-        Theme.of(context).textTheme.bodyLarge?.color ??
-        Colors.black87;
-
+    final effectiveColor = textColor ?? Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: TextStyle(
-              color: Colors.grey[600],
-              fontSize: 10,
-              letterSpacing: 1.1,
-            ),
+            style: TextStyle(color: Colors.grey[600], fontSize: 10, letterSpacing: 0.8),
           ),
           SelectableText(
             value,
             style: TextStyle(
-              fontSize: 18,
+              fontSize: 15,
               fontFamily: 'monospace',
               color: effectiveColor,
               fontWeight: FontWeight.bold,
@@ -410,34 +464,25 @@ class ResultsPanel extends StatelessWidget {
     BuildContext context,
     String label,
     String currentValue,
-    Function(double) onSubmitted,
+    void Function(double) onSubmitted,
   ) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: TextFormField(
+        key: ValueKey('$label-$currentValue'),
         initialValue: currentValue,
-        style: TextStyle(
-          color: Theme.of(context).textTheme.bodyLarge?.color,
-          fontFamily: 'monospace',
-        ),
-        keyboardType: TextInputType.number,
+        style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color, fontFamily: 'monospace'),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: label,
-          labelStyle: const TextStyle(color: Colors.grey),
-          enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: Colors.grey[300]!),
-          ),
-          focusedBorder: const OutlineInputBorder(
-            borderSide: BorderSide(color: Color(0xFF0055FF)),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
+          labelStyle: TextStyle(color: AppTheme.textMuted(context), fontSize: 12),
+          enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: AppTheme.border(context))),
+          focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: AppTheme.primary(context))),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         ),
         onFieldSubmitted: (val) {
           final d = double.tryParse(val);
-          if (d != null) onSubmitted(d);
+          if (d != null && d > 0) onSubmitted(d);
         },
       ),
     );
@@ -448,96 +493,65 @@ class ResultsPanel extends StatelessWidget {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).dialogTheme.backgroundColor,
-        surfaceTintColor: Colors.transparent,
         title: Row(
           children: [
-            Icon(
-              Icons.psychology,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+            Icon(Icons.psychology, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 12),
-            const Text(
-              "THEORETICAL ANALYSIS",
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            const Text('THEORETICAL ANALYSIS', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
           ],
         ),
         content: SizedBox(
-          width: 500,
-          child: SingleChildScrollView(
-            child: MarkdownBody(
-              data: analysis,
-              styleSheet: MarkdownStyleSheet(
-                h1: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                h2: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.secondary,
-                ),
-                h3: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                p: const TextStyle(height: 1.5),
-              ),
-            ),
-          ),
+          width: 520,
+          child: SingleChildScrollView(child: MarkdownBody(data: analysis)),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE"),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CLOSE')),
         ],
       ),
     );
   }
 
   void _showWaveSimulation(BuildContext context) {
-    double totalLength = 0;
-    for (var e in state.elements) {
-      if (e is TransmissionLine || e is ShortStub || e is OpenStub) {
-        totalLength += e.value;
+    double totalLengthM = 0;
+    double vf = 1.0;
+    for (final e in state.elements) {
+      if (e is TransmissionLine) {
+        vf = e.velocityFactor;
+        final lambda = TransmissionLineMath.guidedWavelengthMeters(state.frequency, velocityFactor: e.velocityFactor) ??
+            (RfConstants.speedOfLight / state.frequency);
+        totalLengthM += e.isElectricalLength ? e.value * lambda : e.value;
+      } else if (e is ShortStub) {
+        final lambda = TransmissionLineMath.guidedWavelengthMeters(state.frequency, velocityFactor: e.velocityFactor) ??
+            (RfConstants.speedOfLight / state.frequency);
+        totalLengthM += e.isElectricalLength ? e.value * lambda : e.value;
+      } else if (e is OpenStub) {
+        final lambda = TransmissionLineMath.guidedWavelengthMeters(state.frequency, velocityFactor: e.velocityFactor) ??
+            (RfConstants.speedOfLight / state.frequency);
+        totalLengthM += e.isElectricalLength ? e.value * lambda : e.value;
       }
     }
-    if (totalLength == 0) totalLength = 0.1;
+    if (totalLengthM <= 0) {
+      totalLengthM = TransmissionLineMath.guidedWavelengthMeters(state.frequency, velocityFactor: vf) ?? 0.3;
+    }
 
+    final ref = state.reflectionMetrics;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: Theme.of(context).cardColor,
-        title: const Text(
-          "PRO-LEVEL STANDING WAVE SIMULATION",
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-        ),
+        title: const Text('STANDING WAVE SIMULATION', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
         content: SizedBox(
-          height: 300,
-          width: 500,
-          child: Column(
-            children: [
-              Expanded(
-                child: WaveVisualizer(
-                  frequency: state.frequency,
-                  loadRho: state.reflectionCoefficient.abs(),
-                  loadTheta: state.reflectionCoefficient.argument(),
-                  lengthMeters: totalLength,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                "Visualizing real-time EM field propagation and reflections.",
-                style: TextStyle(fontSize: 10, fontStyle: FontStyle.italic),
-              ),
-            ],
+          height: 360,
+          width: 540,
+          child: WaveVisualizer(
+            frequency: state.frequency,
+            loadRho: ref.magnitude.numericValue ?? 0.0,
+            loadTheta: ref.phaseRad.numericValue ?? 0.0,
+            lengthMeters: totalLengthM,
+            velocityFactor: vf,
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("CLOSE"),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('CLOSE')),
         ],
       ),
     );
@@ -558,21 +572,15 @@ class _FrequencyInputState extends State<FrequencyInput> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(
-      text: _formatFreq(widget.state.frequency),
-    );
+    _controller = TextEditingController(text: _formatFreq(widget.state.frequency));
   }
 
-  String _formatFreq(double hz) {
-    return (hz / 1e9).toStringAsFixed(3);
-  }
+  String _formatFreq(double hz) => (hz / 1e9).toStringAsFixed(3);
 
   @override
   void didUpdateWidget(FrequencyInput oldWidget) {
     super.didUpdateWidget(oldWidget);
     final currentText = _formatFreq(widget.state.frequency);
-    // Only update if the value actually changed from external source
-    // and we aren't currently editing it.
     if (_controller.text != currentText && !FocusScope.of(context).hasFocus) {
       _controller.text = currentText;
     }
@@ -600,26 +608,20 @@ class _FrequencyInputState extends State<FrequencyInput> {
         children: [
           TextField(
             controller: _controller,
-            style: TextStyle(
-              color: Theme.of(context).textTheme.bodyLarge?.color,
-              fontFamily: 'monospace',
-            ),
+            style: TextStyle(color: Theme.of(context).textTheme.bodyLarge?.color, fontFamily: 'monospace'),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Frequency (GHz)',
-              labelStyle: const TextStyle(color: Colors.grey, fontSize: 12),
+              labelStyle: TextStyle(color: AppTheme.textMuted(context), fontSize: 12),
               enabledBorder: OutlineInputBorder(
-                borderSide: BorderSide(color: Colors.grey[300]!),
+                borderSide: BorderSide(color: AppTheme.border(context)),
                 borderRadius: BorderRadius.circular(8),
               ),
               focusedBorder: OutlineInputBorder(
                 borderSide: BorderSide(color: Theme.of(context).colorScheme.primary),
                 borderRadius: BorderRadius.circular(8),
               ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 12,
-              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.check_circle, color: Colors.green),
                 onPressed: _submit,
@@ -632,10 +634,10 @@ class _FrequencyInputState extends State<FrequencyInput> {
             spacing: 8,
             runSpacing: 4,
             children: [
-              _buildPresetChip("433 MHz", 0.433),
-              _buildPresetChip("915 MHz", 0.915),
-              _buildPresetChip("2.4 GHz", 2.44),
-              _buildPresetChip("5.8 GHz", 5.8),
+              _buildPresetChip('433 MHz', 0.433),
+              _buildPresetChip('915 MHz', 0.915),
+              _buildPresetChip('2.4 GHz', 2.44),
+              _buildPresetChip('5.8 GHz', 5.8),
             ],
           ),
         ],

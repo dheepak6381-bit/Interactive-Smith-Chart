@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.DS_Store
+.dart_tool/
+**/build/
+**/.dart_tool/
+**/.firebase/
+**/node_modules/
+**/release-candidate/
+**/*.jks
+**/*.keystore
+**/key.properties
+**/*service-account*.json
+**/.env*
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log

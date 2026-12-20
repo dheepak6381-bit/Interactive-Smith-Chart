@@ -60,14 +60,30 @@ class _OnboardingTourState extends State<OnboardingTour> {
     if (widget.steps.isEmpty) return const SizedBox.shrink();
 
     final step = widget.steps[_currentStep];
+    final screen = MediaQuery.of(context).size;
     Rect? targetRect;
-    
+
     if (step.key.currentContext != null) {
       final box = step.key.currentContext!.findRenderObject() as RenderBox?;
-      if (box != null) {
+      if (box != null && box.hasSize) {
         final pos = box.localToGlobal(Offset.zero);
         targetRect = pos & box.size;
       }
+    }
+
+    final cardWidth = (screen.width - 32).clamp(240.0, 320.0);
+    final rawLeft = targetRect?.left ?? (screen.width - cardWidth) / 2;
+    final clampedLeft = rawLeft.clamp(16.0, (screen.width - cardWidth - 16).clamp(16.0, screen.width));
+
+    double cardTop;
+    if (targetRect == null) {
+      cardTop = (screen.height - 200).clamp(64.0, screen.height) / 2;
+    } else if (targetRect.bottom + 210 <= screen.height) {
+      cardTop = targetRect.bottom + 16;
+    } else if (targetRect.top - 210 >= 56) {
+      cardTop = targetRect.top - 200;
+    } else {
+      cardTop = (screen.height - 210).clamp(72.0, screen.height) / 2;
     }
 
     return Stack(
@@ -76,57 +92,59 @@ class _OnboardingTourState extends State<OnboardingTour> {
           ClipPath(
             clipper: _HoleClipper(targetRect),
             child: Container(
-              color: Colors.black87,
+              color: Colors.black.withValues(alpha: 0.78),
             ),
           )
         else
           Container(
-            color: Colors.black87,
+            color: Colors.black.withValues(alpha: 0.78),
           ),
-        
-        if (targetRect != null)
-          Positioned(
-            left: targetRect.left,
-            top: targetRect.bottom + 16,
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                width: 300,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.blueAccent.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: const [
-                    BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 4)),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(step.title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Text(step.description, style: const TextStyle(color: Colors.white70)),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                          onPressed: _skip,
-                          child: const Text("Skip Tour", style: TextStyle(color: Colors.white54)),
+        Positioned(
+          left: clampedLeft,
+          top: cardTop,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: cardWidth,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: const Color(0xFF102A43),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF0F766E), width: 1.5),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black38, blurRadius: 12, offset: Offset(0, 4)),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(step.title, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(step.description, style: const TextStyle(color: Color(0xFFD9E2EC), fontSize: 13)),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: _skip,
+                        child: const Text("Skip Tour", style: TextStyle(color: Color(0xFF9FB3C8))),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F766E),
+                          foregroundColor: Colors.white,
                         ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.blueAccent),
-                          onPressed: _nextStep,
-                          child: Text(_currentStep < widget.steps.length - 1 ? "Next" : "Done"),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                        onPressed: _nextStep,
+                        child: Text(_currentStep < widget.steps.length - 1 ? "Next" : "Done"),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ),
+        ),
       ],
     );
   }

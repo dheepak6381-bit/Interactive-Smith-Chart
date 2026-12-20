@@ -1,7 +1,9 @@
-# Miscellaneous
+# Miscellaneous & OS artifacts
 *.class
 *.log
 *.pyc
+*.pyo
+__pycache__/
 *.swp
 .DS_Store
 .atom/
@@ -12,18 +14,14 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# IDE & Editor metadata
 *.iml
 *.ipr
 *.iws
 .idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
 #.vscode/
 
-# Flutter/Dart/Pub related
+# Flutter/Dart/Pub build artifacts
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
@@ -33,13 +31,38 @@ migrate_working_dir/
 /build/
 /coverage/
 
-# Symbolication related
+# Symbolication & obfuscation
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android build outputs
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/build/
+
+# Firebase caches, debug logs, emulator state & node dependencies
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log
+database-debug*.log
+pubsub-debug*.log
+emulator-export/
+functions/node_modules/
+emulator_tests/node_modules/
+
+# Secrets, credentials & environment overrides (NEVER commit)
+.env
+.env.*
+*service-account*.json
+*serviceAccount*.json
+*adminsdk*.json
+*.key
+*.pem
+*.jks
+*.keystore
+android/key.properties
+key.properties
+google-services.local.json
+release-candidate/

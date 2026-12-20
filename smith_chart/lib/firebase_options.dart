@@ -41,12 +41,13 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyC5BkNw2uXJcfjZEXiFEW1-UDRsgwv8qbw',
-    appId: '1:421410216270:web:smith-chart-90050',
+    apiKey: 'AIzaSyAOrGwvDwMs_Z8kUdjyCYwOyAl5HUFL3-I',
+    appId: '1:421410216270:web:880600eb8180b031d8661f',
     messagingSenderId: '421410216270',
     projectId: 'smith-chart-90050',
     authDomain: 'smith-chart-90050.firebaseapp.com',
     storageBucket: 'smith-chart-90050.firebasestorage.app',
+    measurementId: 'G-9RKFN075QX',
   );
 
   static const FirebaseOptions android = FirebaseOptions(
@@ -76,11 +77,12 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions windows = FirebaseOptions(
-    apiKey: 'AIzaSyC5BkNw2uXJcfjZEXiFEW1-UDRsgwv8qbw',
-    appId: '1:421410216270:web:smith-chart-90050',
+    apiKey: 'AIzaSyAOrGwvDwMs_Z8kUdjyCYwOyAl5HUFL3-I',
+    appId: '1:421410216270:web:880600eb8180b031d8661f',
     messagingSenderId: '421410216270',
     projectId: 'smith-chart-90050',
     authDomain: 'smith-chart-90050.firebaseapp.com',
     storageBucket: 'smith-chart-90050.firebasestorage.app',
+    measurementId: 'G-9RKFN075QX',
   );
 }

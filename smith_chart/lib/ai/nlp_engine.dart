@@ -282,7 +282,7 @@ class NLPEngine {
     if (t.contains("solve") || t.contains("match") || t.contains("fix")) {
       return NIpResult(
         IntentType.solve,
-        "Running local AI inference engine... Analyzing your load for optimal match.",
+        "Running deterministic analytical RF matching solver...",
       );
     }
 
@@ -423,13 +423,13 @@ class NLPEngine {
     // ADD CAPACITOR / INDUCTOR
     if (text.contains("capacitor") || text.contains("cap")) {
       bool series = !text.contains("shunt");
-      double val = 1e-12;
+      double val = 1.0; // default 1 pF
       List<double> numbers = _extractAllNumbers(text);
       if (numbers.isNotEmpty) { val = numbers[0]; }
 
       return NIpResult(
         IntentType.command,
-        "Added ${series ? 'Series' : 'Shunt'} Capacitor ($val F)",
+        "Added ${series ? 'Series' : 'Shunt'} Capacitor ($val pF)",
         elementsToAdd: [
           series
               ? SeriesCapacitor(
@@ -446,13 +446,13 @@ class NLPEngine {
 
     if (text.contains("inductor") || text.contains("ind")) {
       bool series = !text.contains("shunt");
-      double val = 1e-9;
+      double val = 1.0; // default 1 nH
       List<double> numbers = _extractAllNumbers(text);
       if (numbers.isNotEmpty) { val = numbers[0]; }
 
       return NIpResult(
         IntentType.command,
-        "Added ${series ? 'Series' : 'Shunt'} Inductor ($val H)",
+        "Added ${series ? 'Series' : 'Shunt'} Inductor ($val nH)",
         elementsToAdd: [
           series
               ? SeriesInductor(

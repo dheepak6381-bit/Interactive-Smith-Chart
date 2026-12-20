@@ -339,19 +339,13 @@ class SmithChartPainter extends CustomPainter {
     // 8. Draw Outer Dimension Arcs (Stub lengths, Line Distances)
     _drawAllDimensionArcs(canvas, center, radius);
 
-    // Draw Sweep Trace
+    // Draw Sweep Trace (using the SAME physical reflection coefficient convention)
     if (sweepTrace != null && sweepTrace!.isNotEmpty) {
       final sweepPath = Path();
       bool isFirst = true;
       for (final zNorm in sweepTrace!) {
-        final gamma = (zNorm - Complex.one) / (zNorm + Complex.one);
-        // Flip imaginary for view if needed
-        final correctedGamma = Complex(gamma.real, -gamma.imaginary);
-        
-        final pt = Offset(
-          center.dx + correctedGamma.real * radius,
-          center.dy + correctedGamma.imaginary * radius,
-        );
+        final gamma = _zToGamma(zNorm);
+        final pt = _gammaToOffset(gamma, center, radius);
 
         if (isFirst) {
           sweepPath.moveTo(pt.dx, pt.dy);
@@ -713,15 +707,15 @@ class SmithChartPainter extends CustomPainter {
       CircuitElement element = elements[i];
 
       if (element is TransmissionLine) {
-         double lambda = 299792458.0 / frequency;
+         final lambda = (299792458.0 * element.velocityFactor) / frequency;
          double displayValue = element.value;
          double lambdaFraction;
          if (element.isElectricalLength) {
-             // value is already in wavelengths; convert to meters for display
+             // value is already in wavelengths; convert to physical meters using VF
              displayValue = element.value * lambda;
              lambdaFraction = element.value;
          } else {
-             // value is in meters; compute wavelength fraction
+             // value is in meters; compute electrical wavelength fraction using VF
              lambdaFraction = element.value / lambda;
          }
          String valStr = "${displayValue.toStringAsFixed(3)} m (${lambdaFraction.toStringAsFixed(3)}\u03bb)";
@@ -736,15 +730,18 @@ class SmithChartPainter extends CustomPainter {
       else if (element is ShortStub || element is OpenStub) {
          bool isElec = false;
          double val = 0;
+         double vf = 1.0;
          if (element is ShortStub) {
             isElec = element.isElectricalLength;
             val = element.value;
+            vf = element.velocityFactor;
          } else if (element is OpenStub) {
             isElec = element.isElectricalLength;
             val = element.value;
+            vf = element.velocityFactor;
          }
 
-         double lambda = 299792458.0 / frequency;
+         final lambda = (299792458.0 * vf) / frequency;
          double displayValue = val;
          double lambdaFraction;
          if (isElec) {

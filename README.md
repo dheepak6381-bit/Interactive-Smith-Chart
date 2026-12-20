@@ -1,40 +1,55 @@
-<div align="center">
-  <h1>📡 Interactive RF Smith Chart Analyzer</h1>
-  <p><strong>Web-Based Microwave Engineering Tool with LLM Assistance</strong></p>
-  
-  [![Platform](https://img.shields.io/badge/Platform-Web-blue.svg)](#)
-  [![Tech](https://img.shields.io/badge/Tech-JS_&_Canvas-yellow.svg)](#)
-  [![Domain](https://img.shields.io/badge/Domain-RF_Engineering-purple.svg)](#)
-  [![Status](https://img.shields.io/badge/Status-Deployed-success.svg)](#)
-</div>
+# SMITH CHART.IO 3.0
 
-## 📌 Overview
-An advanced interactive web application designed for RF impedance matching and high-frequency circuit analysis. This tool digitizes the traditional Smith Chart, allowing engineers and students to visually design and analyze microwave networks with automated VSWR calculations.
+**Akatsuki | RF Excellence** — *Learn. Simulate. Design. Validate. Teach.*
 
-## ✨ Key Features
-- **Dynamic Visualization:** Interactive HTML5 Canvas rendering of the Smith Chart for real-time impedance plotting.
-- **Automated Calculations:** Instantaneous computation of VSWR, reflection coefficients, and complex impedance matching.
-- **Offline LLM Integration:** Built-in AI assistance for microwave network interpretation and circuit design suggestions.
-- **Cross-Platform Compatibility:** Runs entirely in the browser, making it accessible on desktops and mobile devices without installation.
+An offline-first, scientifically validated RF & Microwave Engineering, Impedance Matching, VNA Analysis, and Virtual Laboratory platform built with Flutter and a **pure Dart IEEE-754 RF calculation engine**.
 
-## 🛠️ Technology Stack
-- **Frontend Core:** HTML5, CSS3, JavaScript (ES6+)
-- **Graphics Rendering:** HTML5 Canvas API
-- **AI Integration:** Local/Offline LLM capabilities for RF assistance
-- **Deployment:** Firebase Hosting / Netlify
+- **GitHub Repository:** https://github.com/dheepak6381-bit/Interactive-Smith-Chart
+- **GitHub Pages Offline PWA (`APP_ENV=local`):** https://dheepak6381-bit.github.io/Interactive-Smith-Chart/
+- **Existing Firebase Classroom Deployment (untouched by offline releases):** https://smith-chart-90050.web.app/
 
-## 🚀 Getting Started
+## Verified Architecture & Operating Modes
 
-### Installation
-Since this is a web-based tool, no complex installation is required.
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/dheepak6381-bit/Interactive-Smith-Chart.git
-   ```
-2. Open `index.html` in any modern web browser.
-3. Alternatively, deploy the static files to a web server of your choice.
+1. **Offline Personal Workspace (`APP_ENV=local` — default for Web PWA & Android APK):**
+   - Launches cleanly with zero internet, zero Firebase dependency, and zero remote CDN fetches (`--no-web-resources-cdn`, bundled `Roboto` + `NotoSansMath` + `NotoSansTamil` fonts, local `canvaskit/`, and `sqlite3.wasm`).
+   - Full Smith Chart Studio (pinch/zoom, Z/Y views, WTG/WTL, sweeps), Matching Studio (Single/Double Stub, λ/4, L/Pi/T, custom targets), VNA `.s1p`/`.s2p` Analyzer (S/Z/Y/ABCD), Tolerance Monte Carlo, Microstrip Calculator, 15 Virtual Lab Experiments, Learning Center, Formula Explorer, SQLite project persistence with JSON backup/restore, and native PDF/PNG/CSV/JSON exports.
+2. **Connected Classroom / Emulator Workspaces (`APP_ENV=emulator` / `staging`):**
+   - Role-scoped Faculty & Student classroom workflows with Firebase Auth, Cloud Firestore, Cloud Functions callables, submission replay, and rubric grading tested separately against `demo-smith-chart`.
 
-## 👨‍💻 Author
-**S. Dheepak**  
-*Embedded Systems & Edge AI Researcher*  
-[LinkedIn](https://www.linkedin.com/in/dheepak-s-a874bb205/) | [Portfolio](https://dheepak6381-bit.github.io/dheepak_portfolio)
+## Offline RF AI Tutor (3-Tier Fallback)
+
+Powered by `OfflineRfTutor` (`lib/ai/offline_rf_tutor.dart`) + read-only `CircuitContextSnapshot` + bundled `assets/data/rf_knowledge_base.json`:
+- **Mode A (Optional Android ARM64):** User-imported quantized `.gguf` model via `llama_flutter_android` (`llama.cpp`, MIT), strictly grounded in pure Dart RF Engine numbers and guarded by device RAM/header checks.
+- **Mode B (Default Web/Mobile Offline):** Bundled full-text/synonym RF Knowledge Base + bilingual explanations (`English`, `தமிழ்`, `Tanglish`) + Pedagogy modes (`Standard`, `Beginner`, `Steps`, `Hint`, `Viva`).
+- **Mode C (Deterministic Fallback):** Exact `ReflectionCalculator`, `MatchingSolver`, reverse `d_min` solver, answer tolerance verification, convention mistake analyzer, and honest scope limits (no hallucination).
+
+## Local Build & Verification Commands
+
+```bash
+# 1. Independent Python numerical reference suite
+python validation/validate_rf_engine.py
+
+# 2. Source check, static analyzer & Flutter test suite (49/49 passing)
+python scripts/check_offline_source.py .
+flutter pub get
+flutter analyze
+flutter test --reporter expanded
+
+# 3. Build CDN-free Offline Web PWA
+flutter build web --release --dart-define=APP_ENV=local \
+  --base-href /Interactive-Smith-Chart/ --no-web-resources-cdn --pwa-strategy=none
+python scripts/prepare_offline_web.py build/web
+
+# 4. Build Offline Android Release APKs
+flutter build apk --release --dart-define=APP_ENV=local
+flutter build apk --release --split-per-abi --dart-define=APP_ENV=local
+```
+
+## Reports & Documentation
+
+- [OFFLINE_AI_REPORT.md](OFFLINE_AI_REPORT.md) — 3-tier offline AI architecture, bundled KB coverage, and fallback verification.
+- [ANDROID_BUILD_REPORT.md](ANDROID_BUILD_REPORT.md) — Native Android APK builds, SHA-256 digests, signing status, and airplane-mode emulator results.
+- [OFFLINE_TEST_REPORT.md](OFFLINE_TEST_REPORT.md) — Complete PWA offline Chrome CDP & Flutter test verification.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — Third-party library, font, and optional model licenses.
+- [CHANGELOG.md](CHANGELOG.md) — Version history for v3.0.0.
+- [GITHUB_DEPLOYMENT_REPORT.md](GITHUB_DEPLOYMENT_REPORT.md) — Repository synchronization, Actions workflows, and Pages status.

@@ -1,0 +1,80 @@
+name: Deploy Offline Web PWA to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'smith_chart/**'
+      - 'scripts/prepare_offline_web.py'
+      - 'scripts/check_offline_source.py'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
+jobs:
+  build_and_test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: smith_chart
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify offline v3 source structure
+        run: python3 ../scripts/check_offline_source.py .
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Unit, RF & widget regression tests
+        run: flutter test --reporter expanded
+
+      - name: Verify SQLite WASM local worker assets
+        run: |
+          test -f web/sqlite3.wasm
+          test -f web/sqflite_sw.js
+
+      - name: Build offline-first PWA bundle (zero remote CDNs)
+        run: |
+          flutter build web --release \
+            --dart-define=APP_ENV=local \
+            --base-href /Interactive-Smith-Chart/ \
+            --no-web-resources-cdn \
+            --pwa-strategy=none
+
+      - name: Inject same-origin Service Worker precache
+        run: python3 ../scripts/prepare_offline_web.py build/web
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: smith_chart/build/web
+
+  deploy_pages:
+    needs: build_and_test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

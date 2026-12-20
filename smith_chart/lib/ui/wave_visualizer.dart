@@ -1,17 +1,20 @@
-import 'package:flutter/material.dart';
 import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:smith_chart/core/rf/rf_engine.dart';
 
 class WaveVisualizer extends StatefulWidget {
   final double frequency;
   final double loadRho;
   final double loadTheta; // radians
   final double lengthMeters;
+  final double velocityFactor;
 
   const WaveVisualizer({
     required this.frequency,
     required this.loadRho,
     required this.loadTheta,
     required this.lengthMeters,
+    this.velocityFactor = 1.0,
     super.key,
   });
 
@@ -22,13 +25,18 @@ class WaveVisualizer extends StatefulWidget {
 class _WaveVisualizerState extends State<WaveVisualizer>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  bool _isPlaying = true;
+  bool _showIncident = true;
+  bool _showReflected = true;
+  bool _showEnvelope = true;
+  double _speedFactor = 1.0;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 2),
+      duration: const Duration(milliseconds: 2400),
     )..repeat();
   }
 
@@ -38,23 +46,108 @@ class _WaveVisualizerState extends State<WaveVisualizer>
     super.dispose();
   }
 
+  void _togglePlay() {
+    setState(() {
+      _isPlaying = !_isPlaying;
+      if (_isPlaying) {
+        _controller.repeat();
+      } else {
+        _controller.stop();
+      }
+    });
+  }
+
+  void _reset() {
+    setState(() {
+      _controller.reset();
+      if (_isPlaying) _controller.repeat();
+    });
+  }
+
+  void _setSpeed(double speed) {
+    setState(() {
+      _speedFactor = speed;
+      _controller.duration = Duration(milliseconds: (2400 / speed).round().clamp(400, 12000));
+      if (_isPlaying) _controller.repeat();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return CustomPaint(
-          painter: WavePainter(
-            frequency: widget.frequency,
-            rho: widget.loadRho,
-            theta: widget.loadTheta,
-            length: widget.lengthMeters,
-            time: _controller.value,
-            isDark: Theme.of(context).brightness == Brightness.dark,
+    return Column(
+      children: [
+        Expanded(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              return CustomPaint(
+                painter: WavePainter(
+                  frequency: widget.frequency,
+                  rho: widget.loadRho,
+                  theta: widget.loadTheta,
+                  length: widget.lengthMeters,
+                  velocityFactor: widget.velocityFactor,
+                  time: _controller.value,
+                  isDark: Theme.of(context).brightness == Brightness.dark,
+                  showIncident: _showIncident,
+                  showReflected: _showReflected,
+                  showEnvelope: _showEnvelope,
+                ),
+                size: Size.infinite,
+              );
+            },
           ),
-          size: Size.infinite,
-        );
-      },
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            IconButton(
+              icon: Icon(_isPlaying ? Icons.pause_circle : Icons.play_circle),
+              tooltip: _isPlaying ? 'Pause' : 'Play',
+              onPressed: _togglePlay,
+            ),
+            IconButton(
+              icon: const Icon(Icons.replay),
+              tooltip: 'Reset',
+              onPressed: _reset,
+            ),
+            ChoiceChip(
+              label: const Text('0.25×', style: TextStyle(fontSize: 10)),
+              selected: _speedFactor == 0.25,
+              onSelected: (_) => _setSpeed(0.25),
+            ),
+            ChoiceChip(
+              label: const Text('1×', style: TextStyle(fontSize: 10)),
+              selected: _speedFactor == 1.0,
+              onSelected: (_) => _setSpeed(1.0),
+            ),
+            FilterChip(
+              label: const Text('V+', style: TextStyle(fontSize: 10)),
+              selected: _showIncident,
+              onSelected: (v) => setState(() => _showIncident = v),
+            ),
+            FilterChip(
+              label: const Text('V−', style: TextStyle(fontSize: 10)),
+              selected: _showReflected,
+              onSelected: (v) => setState(() => _showReflected = v),
+            ),
+            FilterChip(
+              label: const Text('Envelope', style: TextStyle(fontSize: 10)),
+              selected: _showEnvelope,
+              onSelected: (v) => setState(() => _showEnvelope = v),
+            ),
+          ],
+        ),
+        Text(
+          'Normalized animation phase (slow-motion; not actual RF cycle time). Distance measured from Load toward Generator.',
+          style: TextStyle(fontSize: 10, color: Theme.of(context).hintColor, fontStyle: FontStyle.italic),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }
@@ -64,16 +157,24 @@ class WavePainter extends CustomPainter {
   final double rho;
   final double theta;
   final double length;
+  final double velocityFactor;
   final double time;
   final bool isDark;
+  final bool showIncident;
+  final bool showReflected;
+  final bool showEnvelope;
 
   WavePainter({
     required this.frequency,
     required this.rho,
     required this.theta,
     required this.length,
+    required this.velocityFactor,
     required this.time,
     required this.isDark,
+    this.showIncident = true,
+    this.showReflected = true,
+    this.showEnvelope = true,
   });
 
   @override
@@ -84,123 +185,118 @@ class WavePainter extends CustomPainter {
       ..strokeWidth = 1;
 
     final paintWave = Paint()
-      ..color = const Color(0xFF00FF88)
+      ..color = const Color(0xFF00C853)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
+      ..strokeWidth = 2.2;
+
+    final paintInc = Paint()
+      ..color = Colors.blueAccent.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    final paintRef = Paint()
+      ..color = Colors.orangeAccent.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
 
     final paintEnvelope = Paint()
-      ..color = Colors.red.withValues(alpha: 0.3)
+      ..color = Colors.red.withValues(alpha: 0.45)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..strokeCap = StrokeCap.round;
+      ..strokeWidth = 1.2;
 
-    // Draw baseline
-    canvas.drawLine(
-      Offset(0, size.height / 2),
-      Offset(size.width, size.height / 2),
-      paintLine,
-    );
+    final yBase = size.height / 2;
+    final amplitude = size.height / 4.2;
 
-    // λ = c/f
-    const c = 3e8;
-    final lambda = c / frequency;
-    final beta = 2 * math.pi / lambda;
+    canvas.drawLine(Offset(0, yBase), Offset(size.width, yBase), paintLine);
 
-    final steps = size.width.toInt();
-    final path = Path();
+    final lambda = TransmissionLineMath.guidedWavelengthMeters(
+          frequency,
+          velocityFactor: velocityFactor,
+        ) ??
+        (RfConstants.speedOfLight / math.max(1.0, frequency));
+    final beta = 2.0 * math.pi / lambda;
+    final effectiveLen = length > 0 ? length : lambda;
+
+    final steps = math.max(100, size.width.toInt());
+    final pathTotal = Path();
+    final pathInc = Path();
+    final pathRef = Path();
     final envUpper = Path();
     final envLower = Path();
 
-    // Instantaneous wave: V(z, t) = Re( V(z) e^(jωt) )
-    // We use a normalized time for visual speed
-    double visualTime = time * 2 * math.pi;
+    final visualTime = time * 2.0 * math.pi;
 
-    double maxVolt = 0;
+    double maxVolt = -1.0;
     double minVolt = double.infinity;
     Offset maxPos = Offset.zero;
     Offset minPos = Offset.zero;
 
     for (int i = 0; i <= steps; i++) {
-      double t = i / steps;
-      double distFromLoad = (1 - t) * length;
+      final t = i / steps;
+      // Distance d measured from Load (right, t=1) toward Generator (left, t=0)
+      final d = (1.0 - t) * effectiveLen;
 
-      double phase = theta - 2 * beta * distFromLoad;
-      double magnitude = math.sqrt(1 + rho * rho + 2 * rho * math.cos(phase));
+      final phase = theta - 2.0 * beta * d;
+      final mag = math.sqrt(1.0 + rho * rho + 2.0 * rho * math.cos(phase));
 
-      if (magnitude > maxVolt) {
-        maxVolt = magnitude;
-        maxPos = Offset(
-          t * size.width,
-          size.height / 2 - magnitude * (size.height / 4),
-        );
+      final x = t * size.width;
+      if (mag > maxVolt) {
+        maxVolt = mag;
+        maxPos = Offset(x, yBase - mag * amplitude);
       }
-      if (magnitude < minVolt) {
-        minVolt = magnitude;
-        minPos = Offset(
-          t * size.width,
-          size.height / 2 - magnitude * (size.height / 4),
-        );
+      if (mag < minVolt) {
+        minVolt = mag;
+        minPos = Offset(x, yBase - mag * amplitude);
       }
 
-      double inst =
-          math.cos(visualTime + beta * distFromLoad) +
-          rho * math.cos(visualTime + theta - beta * distFromLoad);
+      final vInc = math.cos(visualTime + beta * d);
+      final vRef = rho * math.cos(visualTime + theta - beta * d);
+      final vTot = vInc + vRef;
 
-      double x = t * size.width;
-      double yBase = size.height / 2;
-      double amplitude = size.height / 4;
-
-      double yInst = yBase - inst * amplitude;
-      double yEnvU = yBase - magnitude * amplitude;
-      double yEnvL = yBase + magnitude * amplitude;
+      final yTot = yBase - vTot * amplitude;
+      final yInc = yBase - vInc * amplitude;
+      final yRef = yBase - vRef * amplitude;
+      final yEnvU = yBase - mag * amplitude;
+      final yEnvL = yBase + mag * amplitude;
 
       if (i == 0) {
-        path.moveTo(x, yInst);
+        pathTotal.moveTo(x, yTot);
+        pathInc.moveTo(x, yInc);
+        pathRef.moveTo(x, yRef);
         envUpper.moveTo(x, yEnvU);
         envLower.moveTo(x, yEnvL);
       } else {
-        path.lineTo(x, yInst);
+        pathTotal.lineTo(x, yTot);
+        pathInc.lineTo(x, yInc);
+        pathRef.lineTo(x, yRef);
         envUpper.lineTo(x, yEnvU);
         envLower.lineTo(x, yEnvL);
       }
     }
 
-    canvas.drawPath(envUpper, paintEnvelope);
-    canvas.drawPath(envLower, paintEnvelope);
-    canvas.drawPath(path, paintWave);
+    if (showEnvelope) {
+      canvas.drawPath(envUpper, paintEnvelope);
+      canvas.drawPath(envLower, paintEnvelope);
+    }
+    if (showIncident) canvas.drawPath(pathInc, paintInc);
+    if (showReflected) canvas.drawPath(pathRef, paintRef);
+    canvas.drawPath(pathTotal, paintWave);
 
-    // Markers for Max/Min
-    final markerPaint = Paint()..style = PaintingStyle.fill;
+    if (rho > 1e-3) {
+      canvas.drawCircle(maxPos, 4, Paint()..color = Colors.orange);
+      _drawText(canvas, 'Vmax', maxPos + const Offset(-14, -16), Colors.orange);
+      canvas.drawCircle(minPos, 4, Paint()..color = Colors.cyan);
+      _drawText(canvas, 'Vmin', minPos + const Offset(-14, 8), Colors.cyan);
+    }
 
-    markerPaint.color = Colors.orange;
-    canvas.drawCircle(maxPos, 4, markerPaint);
-    _drawText(canvas, "Vmax", maxPos + const Offset(-15, -15), Colors.orange);
-
-    markerPaint.color = Colors.cyan;
-    canvas.drawCircle(minPos, 4, markerPaint);
-    _drawText(canvas, "Vmin", minPos + const Offset(-15, 10), Colors.cyan);
-
-    // λ Label
     _drawText(
       canvas,
-      "λ = ${lambda.toStringAsFixed(3)}m",
-      Offset(size.width / 2 - 20, size.height - 20),
+      'λg = ${lambda.toStringAsFixed(4)} m (VF = ${velocityFactor.toStringAsFixed(2)})',
+      Offset(size.width / 2 - 60, size.height - 20),
       isDark ? Colors.white70 : Colors.black54,
     );
-
-    // Labels
-    _drawText(
-      canvas,
-      "GENERATOR",
-      const Offset(10, 10),
-      isDark ? Colors.white : Colors.black,
-    );
-    _drawText(
-      canvas,
-      "LOAD",
-      Offset(size.width - 45, 10),
-      isDark ? Colors.white : Colors.black,
-    );
+    _drawText(canvas, 'GENERATOR', const Offset(10, 8), isDark ? Colors.white : Colors.black);
+    _drawText(canvas, 'LOAD (d = 0)', Offset(size.width - 78, 8), isDark ? Colors.white : Colors.black);
   }
 
   void _drawText(Canvas canvas, String text, Offset position, Color color) {
@@ -220,5 +316,5 @@ class WavePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+  bool shouldRepaint(covariant WavePainter oldDelegate) => true;
 }

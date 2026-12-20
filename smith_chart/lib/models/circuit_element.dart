@@ -1,5 +1,5 @@
-import 'dart:math' as math;
 import 'package:complex/complex.dart';
+import 'package:smith_chart/core/rf/rf_engine.dart';
 
 enum ElementType {
   load,
@@ -17,8 +17,8 @@ enum ElementType {
 abstract class CircuitElement {
   String id;
   ElementType type;
-  double value; // Primary value (H, F, Ohm, Length)
-  String unit; // nH, pF, m, etc.
+  double value; // Primary value (nH, pF, Ω, m, or λ)
+  String unit; // nH, pF, Ω, m, λ
 
   CircuitElement({
     required this.id,
@@ -27,11 +27,25 @@ abstract class CircuitElement {
     required this.unit,
   });
 
+  /// Converts this UI/domain model into the pure Dart [RfElementSpec].
+  RfElementSpec toSpec({double? fallbackDesignFreqHz});
+
   /// Calculates the impedance *after* this component is applied to [zPrev].
-  /// [zPrev] is the impedance of the circuit *before* this component.
-  /// [freq] is the frequency in Hz.
-  /// [zo] is the system characteristic impedance (usually 50).
-  Complex calculateImpedance(Complex zPrev, double freq, double zo);
+  /// Delegates to the single authoritative [NetworkSolver].
+  Complex calculateImpedance(Complex zPrev, double freq, double zo, {bool physicalSweepMode = false, double? designFrequencyHz}) {
+    final res = NetworkSolver.applyElement(
+      el: toSpec(fallbackDesignFreqHz: designFrequencyHz),
+      zPrev: ImpedanceValue.fromComplex(zPrev),
+      frequencyHz: freq,
+      systemZ0: zo,
+      physicalSweepMode: physicalSweepMode,
+      fallbackDesignFreqHz: designFrequencyHz,
+    );
+    if (res.isOpen) return const Complex(double.infinity, 0.0);
+    if (res.isShort) return ComplexMath.zero;
+    if (res.isInvalid) return const Complex(double.nan, double.nan);
+    return res.value!;
+  }
 
   String get displayName;
 
@@ -47,12 +61,23 @@ abstract class CircuitElement {
   factory CircuitElement.fromJson(Map<String, dynamic> json) {
     final typeStr = json['type'] as String;
     final type = ElementType.values.firstWhere((e) => e.name == typeStr);
-    
+
     switch (type) {
       case ElementType.load:
+        S1PDataset? ds;
+        Map<double, Complex>? legacyData;
+        if (json['s1pDataset'] is Map<String, dynamic>) {
+          ds = S1PDataset.fromJson(json['s1pDataset'] as Map<String, dynamic>);
+          legacyData = {
+            for (final p in ds.points)
+              if (p.impedance.isFinite) p.frequencyHz: p.impedance.value!,
+          };
+        }
         return LoadElement(
           value: (json['value'] as num).toDouble(),
           imaginaryValue: (json['imaginaryValue'] as num?)?.toDouble() ?? 0.0,
+          s1pData: legacyData,
+          s1pDataset: ds,
         );
       case ElementType.seriesInductor:
         return SeriesInductor(id: json['id'], inductance: (json['value'] as num).toDouble());
@@ -72,6 +97,9 @@ abstract class CircuitElement {
           length: (json['value'] as num).toDouble(),
           velocityFactor: (json['velocityFactor'] as num?)?.toDouble() ?? 1.0,
           isElectricalLength: json['isElectricalLength'] ?? false,
+          designFrequencyHz: (json['designFrequencyHz'] as num?)?.toDouble(),
+          characteristicImpedance: (json['characteristicImpedance'] as num?)?.toDouble(),
+          attenuationDbPerMeter: (json['attenuationDbPerMeter'] as num?)?.toDouble() ?? 0.0,
         );
       case ElementType.shortStub:
         return ShortStub(
@@ -79,6 +107,9 @@ abstract class CircuitElement {
           length: (json['value'] as num).toDouble(),
           velocityFactor: (json['velocityFactor'] as num?)?.toDouble() ?? 1.0,
           isElectricalLength: json['isElectricalLength'] ?? false,
+          designFrequencyHz: (json['designFrequencyHz'] as num?)?.toDouble(),
+          characteristicImpedance: (json['characteristicImpedance'] as num?)?.toDouble(),
+          attenuationDbPerMeter: (json['attenuationDbPerMeter'] as num?)?.toDouble() ?? 0.0,
         );
       case ElementType.openStub:
         return OpenStub(
@@ -86,76 +117,118 @@ abstract class CircuitElement {
           length: (json['value'] as num).toDouble(),
           velocityFactor: (json['velocityFactor'] as num?)?.toDouble() ?? 1.0,
           isElectricalLength: json['isElectricalLength'] ?? false,
+          designFrequencyHz: (json['designFrequencyHz'] as num?)?.toDouble(),
+          characteristicImpedance: (json['characteristicImpedance'] as num?)?.toDouble(),
+          attenuationDbPerMeter: (json['attenuationDbPerMeter'] as num?)?.toDouble() ?? 0.0,
         );
     }
   }
 }
 
-/// The initial Load or "Black Box"
+/// The initial Load or measured S1P one-port termination.
 class LoadElement extends CircuitElement {
-  double imaginaryValue; // X or imaginary part (Ohms)
-  Map<double, Complex>? s1pData; // Frequency (Hz) -> Impedance
+  double imaginaryValue; // X (Ohms)
+  Map<double, Complex>? s1pData; // Legacy Frequency (Hz) -> Impedance
+  S1PDataset? s1pDataset; // Full validated Touchstone dataset (persisted)
 
   LoadElement({
-    required super.value, // Real part (R)
+    required super.value, // Real part R (Ohms)
     this.imaginaryValue = 0.0,
     this.s1pData,
-  }) : super(id: 'load', type: ElementType.load, unit: 'Ohms');
+    this.s1pDataset,
+  }) : super(id: 'load', type: ElementType.load, unit: 'Ω');
 
-  @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
+  /// Evaluates load impedance at [freq] without silent averaging or extrapolation.
+  ({ImpedanceValue impedance, bool isOutOfRange, String? warning}) evaluateLoad(double freq) {
+    if (s1pDataset != null && !s1pDataset!.isEmpty) {
+      final res = s1pDataset!.evaluateAt(freq);
+      return (impedance: res.impedance, isOutOfRange: res.isOutOfRange, warning: res.warning);
+    }
     if (s1pData != null && s1pData!.isNotEmpty) {
-      // Find the closest frequency (or exact match)
       final freqs = s1pData!.keys.toList()..sort();
-      if (freq <= freqs.first) return s1pData![freqs.first]!;
-      if (freq >= freqs.last) return s1pData![freqs.last]!;
-      
-      // Interpolate
-      for (int i = 0; i < freqs.length - 1; i++) {
-        if (freq >= freqs[i] && freq <= freqs[i+1]) {
-          double f1 = freqs[i];
-          double f2 = freqs[i+1];
-          double t = (freq - f1) / (f2 - f1);
-          Complex z1 = s1pData![f1]!;
-          Complex z2 = s1pData![f2]!;
-          return Complex(
-            z1.real + (z2.real - z1.real) * t,
-            z1.imaginary + (z2.imaginary - z1.imaginary) * t,
+      if (freq < freqs.first || freq > freqs.last) {
+        return (
+          impedance: const ImpedanceValue.invalid('Frequency outside measured S1P range.'),
+          isOutOfRange: true,
+          warning: 'Selected frequency is outside imported S1P range. Extrapolation disabled.',
+        );
+      }
+      for (int i = 0; i < freqs.length; i++) {
+        if ((freqs[i] - freq).abs() <= 1e-6) {
+          return (impedance: ImpedanceValue.fromComplex(s1pData![freqs[i]]!), isOutOfRange: false, warning: null);
+        }
+        if (i < freqs.length - 1 && freq > freqs[i] && freq < freqs[i + 1]) {
+          final f1 = freqs[i];
+          final f2 = freqs[i + 1];
+          final t = (freq - f1) / (f2 - f1);
+          final z1 = s1pData![f1]!;
+          final z2 = s1pData![f2]!;
+          return (
+            impedance: ImpedanceValue.fromComplex(Complex(
+              z1.real + (z2.real - z1.real) * t,
+              z1.imaginary + (z2.imaginary - z1.imaginary) * t,
+            )),
+            isOutOfRange: false,
+            warning: null,
           );
         }
       }
     }
-    // The load ignores zPrev, it IS the starting point.
-    return Complex(value, imaginaryValue);
+    return (impedance: ImpedanceValue.fromComplex(Complex(value, imaginaryValue)), isOutOfRange: false, warning: null);
   }
 
   @override
-  String get displayName => s1pData != null ? 'S1P Load' : 'Load';
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) {
+    final freq = fallbackDesignFreqHz;
+    if (freq != null && (s1pDataset != null || (s1pData != null && s1pData!.isNotEmpty))) {
+      final evaluated = evaluateLoad(freq);
+      if (evaluated.impedance.isFinite) {
+        return RfElementSpec(
+          id: id,
+          kind: RfElementKind.load,
+          value: evaluated.impedance.value!.real,
+          imaginaryValue: evaluated.impedance.value!.imaginary,
+        );
+      }
+    }
+    return RfElementSpec(
+      id: id,
+      kind: RfElementKind.load,
+      value: value,
+      imaginaryValue: imaginaryValue,
+    );
+  }
+
+  @override
+  Complex calculateImpedance(Complex zPrev, double freq, double zo, {bool physicalSweepMode = false, double? designFrequencyHz}) {
+    final eval = evaluateLoad(freq);
+    if (eval.impedance.isOpen) return const Complex(double.infinity, 0.0);
+    if (eval.impedance.isShort) return ComplexMath.zero;
+    if (eval.impedance.isInvalid) return const Complex(double.nan, double.nan);
+    return eval.impedance.value!;
+  }
+
+  @override
+  String get displayName => (s1pDataset != null || (s1pData != null && s1pData!.isNotEmpty)) ? 'S1P Load' : 'Load';
 
   @override
   Map<String, dynamic> toJson() {
     final map = super.toJson();
     map['imaginaryValue'] = imaginaryValue;
-    // Note: We're not serializing s1pData for cloud saves to keep JSON small,
-    // or we could serialize it if we want. For now, skipping.
+    if (s1pDataset != null) {
+      map['s1pDataset'] = s1pDataset!.toJson();
+    }
     return map;
   }
 }
 
 class SeriesInductor extends CircuitElement {
   SeriesInductor({required super.id, required double inductance})
-    : super(
-        type: ElementType.seriesInductor,
-        value: inductance,
-        unit: 'nH',
-      );
+      : super(type: ElementType.seriesInductor, value: inductance, unit: 'nH');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    double lHenries = value * 1e-9;
-    double reactance = 2 * math.pi * freq * lHenries;
-    return zPrev + Complex(0, reactance);
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.seriesInductor, value: value);
 
   @override
   String get displayName => 'Series Inductor';
@@ -163,18 +236,11 @@ class SeriesInductor extends CircuitElement {
 
 class SeriesCapacitor extends CircuitElement {
   SeriesCapacitor({required super.id, required double capacitance})
-    : super(
-        type: ElementType.seriesCapacitor,
-        value: capacitance,
-        unit: 'pF',
-      );
+      : super(type: ElementType.seriesCapacitor, value: capacitance, unit: 'pF');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    double cFarads = value * 1e-12;
-    double reactance = -1.0 / (2 * math.pi * freq * cFarads);
-    return zPrev + Complex(0, reactance);
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.seriesCapacitor, value: value);
 
   @override
   String get displayName => 'Series Capacitor';
@@ -182,20 +248,11 @@ class SeriesCapacitor extends CircuitElement {
 
 class ShuntInductor extends CircuitElement {
   ShuntInductor({required super.id, required double inductance})
-    : super(
-        type: ElementType.shuntInductor,
-        value: inductance,
-        unit: 'nH',
-      );
+      : super(type: ElementType.shuntInductor, value: inductance, unit: 'nH');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    Complex yPrev = Complex.one / zPrev;
-    double lHenries = value * 1e-9;
-    double susceptance = -1.0 / (2 * math.pi * freq * lHenries);
-    Complex yNew = yPrev + Complex(0, susceptance);
-    return Complex.one / yNew;
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.shuntInductor, value: value);
 
   @override
   String get displayName => 'Shunt Inductor';
@@ -203,20 +260,11 @@ class ShuntInductor extends CircuitElement {
 
 class ShuntCapacitor extends CircuitElement {
   ShuntCapacitor({required super.id, required double capacitance})
-    : super(
-        type: ElementType.shuntCapacitor,
-        value: capacitance,
-        unit: 'pF',
-      );
+      : super(type: ElementType.shuntCapacitor, value: capacitance, unit: 'pF');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    Complex yPrev = Complex.one / zPrev;
-    double cFarads = value * 1e-12;
-    double susceptance = 2 * math.pi * freq * cFarads;
-    Complex yNew = yPrev + Complex(0, susceptance);
-    return Complex.one / yNew;
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.shuntCapacitor, value: value);
 
   @override
   String get displayName => 'Shunt Capacitor';
@@ -224,16 +272,11 @@ class ShuntCapacitor extends CircuitElement {
 
 class SeriesResistor extends CircuitElement {
   SeriesResistor({required super.id, required double resistance})
-    : super(
-        type: ElementType.seriesResistor,
-        value: resistance,
-        unit: 'Ohm',
-      );
+      : super(type: ElementType.seriesResistor, value: resistance, unit: 'Ω');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    return zPrev + Complex(value, 0);
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.seriesResistor, value: value);
 
   @override
   String get displayName => 'Series Resistor';
@@ -241,19 +284,11 @@ class SeriesResistor extends CircuitElement {
 
 class ShuntResistor extends CircuitElement {
   ShuntResistor({required super.id, required double resistance})
-    : super(
-        type: ElementType.shuntResistor,
-        value: resistance,
-        unit: 'Ohm',
-      );
+      : super(type: ElementType.shuntResistor, value: resistance, unit: 'Ω');
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    Complex yPrev = Complex.one / zPrev;
-    if (value == 0) return Complex.zero; 
-    Complex yNew = yPrev + Complex(1.0 / value, 0);
-    return Complex.one / yNew;
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) =>
+      RfElementSpec(id: id, kind: RfElementKind.shuntResistor, value: value);
 
   @override
   String get displayName => 'Shunt Resistor';
@@ -262,48 +297,49 @@ class ShuntResistor extends CircuitElement {
 class TransmissionLine extends CircuitElement {
   final double velocityFactor;
   final bool isElectricalLength;
+  final double? designFrequencyHz;
+  final double? characteristicImpedance;
+  final double attenuationDbPerMeter;
 
   TransmissionLine({
     required super.id,
     required double length,
-    this.velocityFactor = 1.0, 
+    this.velocityFactor = 1.0,
     this.isElectricalLength = false,
+    this.designFrequencyHz,
+    this.characteristicImpedance,
+    this.attenuationDbPerMeter = 0.0,
   }) : super(
-         type: ElementType.transmissionLine,
-         value: length,
-         unit: isElectricalLength ? 'λ' : 'm',
-       );
+          type: ElementType.transmissionLine,
+          value: length,
+          unit: isElectricalLength ? 'λ' : 'm',
+        );
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    double betaL;
-    if (isElectricalLength) {
-      betaL = 2 * math.pi * value;
-    } else {
-      final c = 299792458.0; 
-      final lambda = (c * velocityFactor) / freq;
-      final beta = 2 * math.pi / lambda;
-      betaL = beta * value; 
-    }
-
-    final t = math.tan(betaL);
-    final jZoTan = Complex(0, zo * t);
-    final jZLTan = zPrev * Complex(0, t); 
-
-    final numerator = zPrev + jZoTan;
-    final denominator = Complex(zo, 0) + jZLTan;
-
-    return Complex(zo, 0) * (numerator / denominator);
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) => RfElementSpec(
+        id: id,
+        kind: RfElementKind.transmissionLine,
+        value: value,
+        velocityFactor: velocityFactor,
+        isElectricalLength: isElectricalLength,
+        designFrequencyHz: designFrequencyHz ?? fallbackDesignFreqHz,
+        characteristicImpedance: characteristicImpedance,
+        attenuationDbPerMeter: attenuationDbPerMeter,
+      );
 
   @override
-  String get displayName => 'Transmission Line';
+  String get displayName => characteristicImpedance != null
+      ? 'TL (Z₀=${characteristicImpedance!.toStringAsFixed(1)}Ω)'
+      : 'Transmission Line';
 
   @override
   Map<String, dynamic> toJson() {
     final map = super.toJson();
     map['velocityFactor'] = velocityFactor;
     map['isElectricalLength'] = isElectricalLength;
+    if (designFrequencyHz != null) map['designFrequencyHz'] = designFrequencyHz;
+    if (characteristicImpedance != null) map['characteristicImpedance'] = characteristicImpedance;
+    if (attenuationDbPerMeter != 0.0) map['attenuationDbPerMeter'] = attenuationDbPerMeter;
     return map;
   }
 }
@@ -311,42 +347,35 @@ class TransmissionLine extends CircuitElement {
 class ShortStub extends CircuitElement {
   final double velocityFactor;
   final bool isElectricalLength;
+  final double? designFrequencyHz;
+  final double? characteristicImpedance;
+  final double attenuationDbPerMeter;
 
   ShortStub({
     required super.id,
     required double length,
     this.velocityFactor = 1.0,
     this.isElectricalLength = false,
+    this.designFrequencyHz,
+    this.characteristicImpedance,
+    this.attenuationDbPerMeter = 0.0,
   }) : super(
-         type: ElementType.shortStub,
-         value: length,
-         unit: isElectricalLength ? 'λ' : 'm',
-       );
+          type: ElementType.shortStub,
+          value: length,
+          unit: isElectricalLength ? 'λ' : 'm',
+        );
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    double betaL;
-    if (isElectricalLength) {
-      betaL = 2 * math.pi * value;
-    } else {
-      final c = 299792458.0;
-      final lambda = (c * velocityFactor) / freq;
-      final beta = 2 * math.pi / lambda;
-      betaL = beta * value;
-    }
-
-    final zStub = Complex(0, zo * math.tan(betaL));
-    final yPrev = Complex.one / zPrev;
-
-    if (zStub.abs() < 1e-9) {
-      return Complex.zero;
-    }
-
-    final yStub = Complex.one / zStub;
-    final yNew = yPrev + yStub;
-
-    return Complex.one / yNew;
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) => RfElementSpec(
+        id: id,
+        kind: RfElementKind.shortStub,
+        value: value,
+        velocityFactor: velocityFactor,
+        isElectricalLength: isElectricalLength,
+        designFrequencyHz: designFrequencyHz ?? fallbackDesignFreqHz,
+        characteristicImpedance: characteristicImpedance,
+        attenuationDbPerMeter: attenuationDbPerMeter,
+      );
 
   @override
   String get displayName => 'Shunt Short Stub';
@@ -356,6 +385,9 @@ class ShortStub extends CircuitElement {
     final map = super.toJson();
     map['velocityFactor'] = velocityFactor;
     map['isElectricalLength'] = isElectricalLength;
+    if (designFrequencyHz != null) map['designFrequencyHz'] = designFrequencyHz;
+    if (characteristicImpedance != null) map['characteristicImpedance'] = characteristicImpedance;
+    if (attenuationDbPerMeter != 0.0) map['attenuationDbPerMeter'] = attenuationDbPerMeter;
     return map;
   }
 }
@@ -363,42 +395,35 @@ class ShortStub extends CircuitElement {
 class OpenStub extends CircuitElement {
   final double velocityFactor;
   final bool isElectricalLength;
+  final double? designFrequencyHz;
+  final double? characteristicImpedance;
+  final double attenuationDbPerMeter;
 
   OpenStub({
     required super.id,
     required double length,
     this.velocityFactor = 1.0,
     this.isElectricalLength = false,
+    this.designFrequencyHz,
+    this.characteristicImpedance,
+    this.attenuationDbPerMeter = 0.0,
   }) : super(
-         type: ElementType.openStub,
-         value: length,
-         unit: isElectricalLength ? 'λ' : 'm',
-       );
+          type: ElementType.openStub,
+          value: length,
+          unit: isElectricalLength ? 'λ' : 'm',
+        );
 
   @override
-  Complex calculateImpedance(Complex zPrev, double freq, double zo) {
-    double betaL;
-    if (isElectricalLength) {
-      betaL = 2 * math.pi * value;
-    } else {
-      final c = 299792458.0;
-      final lambda = (c * velocityFactor) / freq;
-      final beta = 2 * math.pi / lambda;
-      betaL = beta * value;
-    }
-
-    double t = math.tan(betaL);
-    if (t.abs() < 1e-9) {
-      return zPrev;
-    }
-
-    final zStub = Complex(0, -zo / t);
-    final yPrev = Complex.one / zPrev;
-    final yStub = Complex.one / zStub;
-    final yNew = yPrev + yStub;
-
-    return Complex.one / yNew;
-  }
+  RfElementSpec toSpec({double? fallbackDesignFreqHz}) => RfElementSpec(
+        id: id,
+        kind: RfElementKind.openStub,
+        value: value,
+        velocityFactor: velocityFactor,
+        isElectricalLength: isElectricalLength,
+        designFrequencyHz: designFrequencyHz ?? fallbackDesignFreqHz,
+        characteristicImpedance: characteristicImpedance,
+        attenuationDbPerMeter: attenuationDbPerMeter,
+      );
 
   @override
   String get displayName => 'Shunt Open Stub';
@@ -408,6 +433,59 @@ class OpenStub extends CircuitElement {
     final map = super.toJson();
     map['velocityFactor'] = velocityFactor;
     map['isElectricalLength'] = isElectricalLength;
+    if (designFrequencyHz != null) map['designFrequencyHz'] = designFrequencyHz;
+    if (characteristicImpedance != null) map['characteristicImpedance'] = characteristicImpedance;
+    if (attenuationDbPerMeter != 0.0) map['attenuationDbPerMeter'] = attenuationDbPerMeter;
     return map;
+  }
+}
+
+/// Converts a pure Dart [RfElementSpec] back into a [CircuitElement].
+CircuitElement circuitElementFromSpec(RfElementSpec spec) {
+  switch (spec.kind) {
+    case RfElementKind.load:
+      return LoadElement(value: spec.value, imaginaryValue: spec.imaginaryValue);
+    case RfElementKind.seriesResistor:
+      return SeriesResistor(id: spec.id, resistance: spec.value);
+    case RfElementKind.shuntResistor:
+      return ShuntResistor(id: spec.id, resistance: spec.value);
+    case RfElementKind.seriesInductor:
+      return SeriesInductor(id: spec.id, inductance: spec.value);
+    case RfElementKind.seriesCapacitor:
+      return SeriesCapacitor(id: spec.id, capacitance: spec.value);
+    case RfElementKind.shuntInductor:
+      return ShuntInductor(id: spec.id, inductance: spec.value);
+    case RfElementKind.shuntCapacitor:
+      return ShuntCapacitor(id: spec.id, capacitance: spec.value);
+    case RfElementKind.transmissionLine:
+      return TransmissionLine(
+        id: spec.id,
+        length: spec.value,
+        velocityFactor: spec.velocityFactor,
+        isElectricalLength: spec.isElectricalLength,
+        designFrequencyHz: spec.designFrequencyHz,
+        characteristicImpedance: spec.characteristicImpedance,
+        attenuationDbPerMeter: spec.attenuationDbPerMeter,
+      );
+    case RfElementKind.shortStub:
+      return ShortStub(
+        id: spec.id,
+        length: spec.value,
+        velocityFactor: spec.velocityFactor,
+        isElectricalLength: spec.isElectricalLength,
+        designFrequencyHz: spec.designFrequencyHz,
+        characteristicImpedance: spec.characteristicImpedance,
+        attenuationDbPerMeter: spec.attenuationDbPerMeter,
+      );
+    case RfElementKind.openStub:
+      return OpenStub(
+        id: spec.id,
+        length: spec.value,
+        velocityFactor: spec.velocityFactor,
+        isElectricalLength: spec.isElectricalLength,
+        designFrequencyHz: spec.designFrequencyHz,
+        characteristicImpedance: spec.characteristicImpedance,
+        attenuationDbPerMeter: spec.attenuationDbPerMeter,
+      );
   }
 }

@@ -1,0 +1,14 @@
+{
+  "name": "smith-chart-functions",
+  "description": "Server-side authorization and grading functions for SMITH CHART.IO 3.0 (DRAFT — not deployed)",
+  "version": "3.0.0",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.0.0",
+    "firebase-functions": "^5.0.0"
+  },
+  "private": true
+}

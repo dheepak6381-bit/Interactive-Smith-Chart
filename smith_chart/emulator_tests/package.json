@@ -1,0 +1,12 @@
+{
+  "name": "smith-chart-emulator-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test firestore_security.test.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.14.1"
+  }
+}

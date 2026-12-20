@@ -1,0 +1,290 @@
+rules_version = '2';
+
+// SMITH CHART.IO 3.0 — Hardened Institutional & Section-Isolated Firestore Security Rules
+// STATUS: NOT DEPLOYED TO PRODUCTION (Verified against demo-smith-chart emulator).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isPlatformAdmin() {
+      return isSignedIn() && request.auth.token.role == 'platformAdmin';
+    }
+
+    function isInstAdmin(institutionId) {
+      return isSignedIn()
+        && request.auth.token.role == 'admin'
+        && request.auth.token.institutionId == institutionId;
+    }
+
+    function sameInstitution(institutionId) {
+      return isSignedIn() && request.auth.token.institutionId == institutionId;
+    }
+
+    function memberPath(institutionId, courseId, uid) {
+      return /databases/$(database)/documents/institutions/$(institutionId)/courses/$(courseId)/members/$(uid);
+    }
+
+    function classroomPath(institutionId, courseId, classroomId) {
+      return /databases/$(database)/documents/institutions/$(institutionId)/courses/$(courseId)/classrooms/$(classroomId);
+    }
+
+    function assignmentPath(institutionId, courseId, assignmentId) {
+      return /databases/$(database)/documents/institutions/$(institutionId)/courses/$(courseId)/assignments/$(assignmentId);
+    }
+
+    function isCourseMember(institutionId, courseId) {
+      return isSignedIn()
+        && sameInstitution(institutionId)
+        && exists(memberPath(institutionId, courseId, request.auth.uid))
+        && get(memberPath(institutionId, courseId, request.auth.uid)).data.active == true;
+    }
+
+    function isCourseFaculty(institutionId, courseId) {
+      return isSignedIn()
+        && request.auth.token.role == 'faculty'
+        && sameInstitution(institutionId)
+        && exists(memberPath(institutionId, courseId, request.auth.uid))
+        && get(memberPath(institutionId, courseId, request.auth.uid)).data.courseRole == 'instructor'
+        && get(memberPath(institutionId, courseId, request.auth.uid)).data.active == true;
+    }
+
+    function isClassroomEnrolled(institutionId, courseId, classroomId) {
+      return classroomId is string
+        && exists(classroomPath(institutionId, courseId, classroomId))
+        && request.auth.uid in get(classroomPath(institutionId, courseId, classroomId)).data.enrolledStudentUids;
+    }
+
+    function validSnapshot(snap) {
+      return snap is map
+        && snap.engineVersion is string
+        && snap.frequencyHz is number
+        && snap.frequencyHz > 0
+        && snap.z0Ohm is number
+        && snap.z0Ohm > 0
+        && snap.physicalSweepMode is bool
+        && snap.circuitElementsJson is list
+        && snap.circuitElementsJson.size() >= 1
+        && snap.circuitElementsJson.size() <= 64
+        && snap.loadImpedanceText is string
+        && snap.inputImpedanceText is string
+        && snap.gammaMagState in ['finite', 'infinite', 'undefined', 'invalid']
+        && snap.vswrState in ['finite', 'infinite', 'undefined', 'invalid'];
+    }
+
+    function validSubmissionWrite(institutionId, courseId, assignmentId) {
+      return request.resource.data.keys().hasOnly([
+          'assignmentId', 'classroomId', 'studentUid', 'studentName',
+          'status', 'snapshot', 'studentConclusion', 'submittedAt'
+        ])
+        && request.resource.data.studentUid == request.auth.uid
+        && request.resource.data.assignmentId == assignmentId
+        && request.resource.data.studentName is string
+        && request.resource.data.studentConclusion is string
+        && request.resource.data.submittedAt == request.time
+        && isClassroomEnrolled(institutionId, courseId, request.resource.data.classroomId)
+        && exists(assignmentPath(institutionId, courseId, assignmentId))
+        && get(assignmentPath(institutionId, courseId, assignmentId)).data.classroomId == request.resource.data.classroomId
+        && get(assignmentPath(institutionId, courseId, assignmentId)).data.deadlineAt is timestamp
+        && request.time <= get(assignmentPath(institutionId, courseId, assignmentId)).data.deadlineAt
+        && request.resource.data.status in ['draft', 'submitted']
+        && validSnapshot(request.resource.data.snapshot);
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Backend-only invitation lookup index (never readable/writable directly by clients)
+    match /invitationIndex/{code} {
+      allow read, write: if false;
+    }
+
+    // User-owned profiles & membership index for authorized discovery
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isPlatformAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.role == 'student'
+        && !('institutionRole' in request.resource.data)
+        && !('institutionId' in request.resource.data);
+      allow update: if isOwner(uid)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.institutionId == resource.data.institutionId;
+      allow delete: if isPlatformAdmin();
+
+      // Backend-managed membership index (read-only for owning user)
+      match /memberships/{courseId} {
+        allow read: if isOwner(uid) || isPlatformAdmin();
+        allow write: if false;
+      }
+
+      match /projects/{projectId} {
+        allow read, write: if isOwner(uid);
+      }
+      match /designs/{designId} {
+        allow read, write: if isOwner(uid);
+      }
+      match /labSessions/{sessionId} {
+        allow read, write: if isOwner(uid);
+      }
+      match /activity/{activityId} {
+        allow read: if isOwner(uid) || isPlatformAdmin();
+        allow create: if isOwner(uid);
+        allow update, delete: if false;
+      }
+    }
+
+    // Institution, course & classroom-section hierarchy
+    match /institutions/{institutionId} {
+      allow read: if sameInstitution(institutionId) || isPlatformAdmin();
+      allow write: if isPlatformAdmin();
+
+      match /courses/{courseId} {
+        allow read: if isCourseMember(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin();
+        allow create: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+          && request.resource.data.institutionId == institutionId
+          && request.resource.data.facultyUid == request.auth.uid;
+        allow update: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+          && request.resource.data.institutionId == resource.data.institutionId
+          && request.resource.data.facultyUid == resource.data.facultyUid;
+        allow delete: if isInstAdmin(institutionId) || isPlatformAdmin();
+
+        // Classroom sections: strict section-level read & immutable ownership
+        match /classrooms/{classroomId} {
+          allow read: if isCourseFaculty(institutionId, courseId)
+            || isInstAdmin(institutionId)
+            || isPlatformAdmin()
+            || (isCourseMember(institutionId, courseId)
+              && request.auth.uid in resource.data.enrolledStudentUids);
+          allow create: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.facultyUid == request.auth.uid
+            && request.resource.data.institutionId == institutionId
+            && request.resource.data.courseId == courseId
+            && request.resource.data.enrolledStudentUids is list;
+          allow update: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.facultyUid == resource.data.facultyUid
+            && request.resource.data.institutionId == resource.data.institutionId
+            && request.resource.data.courseId == resource.data.courseId;
+          allow delete: if isInstAdmin(institutionId) || isPlatformAdmin();
+        }
+
+        // Course memberships: schema-constrained updates; students cannot self-modify
+        match /members/{memberUid} {
+          allow read: if (isOwner(memberUid) && sameInstitution(institutionId))
+            || isCourseFaculty(institutionId, courseId)
+            || isInstAdmin(institutionId)
+            || isPlatformAdmin();
+          allow create, update: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.uid == memberUid
+            && request.resource.data.courseRole in ['student', 'instructor']
+            && request.resource.data.active is bool;
+          allow delete: if isInstAdmin(institutionId) || isPlatformAdmin();
+        }
+
+        match /invitations/{code} {
+          allow read, write: if isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin();
+        }
+
+        // Announcements: strict classroom-section isolation
+        match /announcements/{announcementId} {
+          allow read: if isCourseFaculty(institutionId, courseId)
+            || isInstAdmin(institutionId)
+            || isPlatformAdmin()
+            || (isCourseMember(institutionId, courseId)
+              && isClassroomEnrolled(institutionId, courseId, resource.data.classroomId));
+          allow create: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.authorUid == request.auth.uid
+            && exists(classroomPath(institutionId, courseId, request.resource.data.classroomId));
+          allow update: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.authorUid == resource.data.authorUid
+            && request.resource.data.classroomId == resource.data.classroomId;
+          allow delete: if isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin();
+        }
+
+        // Assignments: strict classroom-section isolation & immutable ownership
+        match /assignments/{assignmentId} {
+          allow read: if isCourseFaculty(institutionId, courseId)
+            || isInstAdmin(institutionId)
+            || isPlatformAdmin()
+            || (isCourseMember(institutionId, courseId)
+              && isClassroomEnrolled(institutionId, courseId, resource.data.classroomId));
+          allow create: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.createdByUid == request.auth.uid
+            && request.resource.data.institutionId == institutionId
+            && request.resource.data.courseId == courseId
+            && request.resource.data.maxMarks is number
+            && request.resource.data.maxMarks > 0
+            && request.resource.data.maxMarks <= 1000
+            && request.resource.data.deadlineAt is timestamp
+            && exists(classroomPath(institutionId, courseId, request.resource.data.classroomId));
+          allow update: if (isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin())
+            && request.resource.data.createdByUid == resource.data.createdByUid
+            && request.resource.data.institutionId == resource.data.institutionId
+            && request.resource.data.courseId == resource.data.courseId
+            && request.resource.data.classroomId == resource.data.classroomId
+            && request.resource.data.deadlineAt is timestamp;
+          allow delete: if isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin();
+
+          match /answerKeys/{keyId} {
+            allow read, write: if isCourseFaculty(institutionId, courseId) || isPlatformAdmin();
+          }
+
+          // Student-visible submissions ONLY — NO marks or private faculty feedback allowed here
+          match /submissions/{studentUid} {
+            allow read: if (isOwner(studentUid)
+                && isCourseMember(institutionId, courseId)
+                && (resource == null || isClassroomEnrolled(institutionId, courseId, resource.data.classroomId)))
+              || isCourseFaculty(institutionId, courseId)
+              || isPlatformAdmin();
+            allow create: if isOwner(studentUid)
+              && isCourseMember(institutionId, courseId)
+              && validSubmissionWrite(institutionId, courseId, assignmentId);
+            allow update: if isOwner(studentUid)
+              && isCourseMember(institutionId, courseId)
+              && resource.data.status in ['draft', 'returned']
+              && request.resource.data.studentUid == resource.data.studentUid
+              && request.resource.data.classroomId == resource.data.classroomId
+              && request.resource.data.assignmentId == resource.data.assignmentId
+              && validSubmissionWrite(institutionId, courseId, assignmentId);
+            allow delete: if isPlatformAdmin();
+          }
+
+          // Private faculty-only evaluations
+          match /evaluations/{studentUid} {
+            allow read, write: if isCourseFaculty(institutionId, courseId) || isPlatformAdmin();
+          }
+
+          // Published grades (student-readable ONLY when enrolled in section & gradePublished == true)
+          match /publishedGrades/{studentUid} {
+            allow read: if (isOwner(studentUid)
+                && isCourseMember(institutionId, courseId)
+                && exists(assignmentPath(institutionId, courseId, assignmentId))
+                && isClassroomEnrolled(
+                  institutionId,
+                  courseId,
+                  get(assignmentPath(institutionId, courseId, assignmentId)).data.classroomId
+                )
+                && (resource == null || resource.data.gradePublished == true))
+              || isCourseFaculty(institutionId, courseId)
+              || isPlatformAdmin();
+            allow write: if false;
+          }
+
+          // Immutable grading audit logs (backend Admin SDK write only)
+          match /auditLogs/{logId} {
+            allow read: if isCourseFaculty(institutionId, courseId) || isInstAdmin(institutionId) || isPlatformAdmin();
+            allow write: if false;
+          }
+        }
+      }
+    }
+  }
+}

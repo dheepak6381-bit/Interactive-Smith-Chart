@@ -1,0 +1,520 @@
+{
+  "schemaVersion": 1,
+  "engineVersion": "3.0.0",
+  "title": "SMITH CHART.IO 3.0 Local RF Engineering Knowledge Base",
+  "publisher": "Akatsuki | RF Excellence",
+  "disclaimer": "Original educational reference derived from standard microwave transmission-line theory and verified against SMITH CHART.IO pure Dart numerical solver v3.0.0.",
+  "topics": [
+    {
+      "id": "smith_chart_fundamentals",
+      "topic": "Smith Chart Construction & Fundamentals",
+      "category": "Smith Chart",
+      "keywords": ["smith chart", "bilinear", "mobius", "reflection plane", "r circle", "x arc", "center", "what is a smith chart"],
+      "synonyms": ["impedance chart", "polar gamma map", "phillip smith chart", "constants r and x"],
+      "formulas": [
+        {
+          "expression": "Γ = (z - 1) / (z + 1) = u + jv",
+          "variables": "z = Z / Z₀ = r + jx; Γ = Γ_r + jΓ_i (inside |Γ| ≤ 1 for passive loads)",
+          "units": "Γ dimensionless, z dimensionless",
+          "assumptions": "Real positive reference impedance Z₀ > 0; passive load (r ≥ 0).",
+          "provenance": "Conformal bilinear transformation mapping Re(z) ≥ 0 onto unit disk |Γ| ≤ 1 (Pozar, Ch. 2)."
+        }
+      ],
+      "summary_en": "The Smith Chart maps the entire right-half normalized impedance plane (r ≥ 0) inside the closed unit circle |Γ| ≤ 1 so designers can read reflection coefficient, impedance, admittance, and transmission-line rotations simultaneously.",
+      "explanation_en": "Constant normalized resistance values form circles tangent at Γ = +1 + j0 (open circuit), while constant normalized reactance values form circular arcs radiating from Γ = +1 + j0. Upper hemisphere arcs correspond to inductive reactance (+jx), and lower hemisphere arcs correspond to capacitive reactance (-jx). The center (Γ = 0) represents a perfect match z = 1 + j0 (Z = Z₀).",
+      "explanation_ta": "ஸ்மித் விளக்கப்படம் (Smith Chart) அனைத்து நேர்மறை மின்மறுப்பு மதிப்புகளையும் (r ≥ 0) அலகு வட்டத்திற்குள் (|Γ| ≤ 1) காட்டும் கணித வரைபடமாகும். மையப் புள்ளி (Γ = 0) சிறந்த பொருத்தத்தை (Z = Z₀) குறிக்கிறது. மேல் பாதி தூண்டல் (Inductive, +jx) மற்றும் கீழ் பாதி மின்தேக்க (Capacitive, -jx) பகுதியாகும்.",
+      "explanation_tanglish": "Smith Chart-na |Γ| ≤ 1 unit circle-kulla ella passive complex impedance values-aiyum (Z = R + jX) plot panra polar map. Center point Γ = 0 thaan perfect match (Z = Z₀). Top half inductive (+jx), bottom half capacitive (-jx).",
+      "steps_en": [
+        "1. Normalize complex impedance by dividing by real Z₀: z = (R + jX) / Z₀ = r + jx.",
+        "2. Compute Γ = (z - 1) / (z + 1).",
+        "3. Locate r-circle and x-arc intersection on the unit disk.",
+        "4. Read |Γ| radially from the center and angle θ_Γ counterclockwise from the +Γ_r axis."
+      ],
+      "worked_example": "For Z = 100 + j50 Ω with Z₀ = 50 Ω: z = 2 + j1, Γ = (1 + j1)/(3 + j1) = 0.4 + j0.2 = 0.4472 ∠ 26.57°.",
+      "viva_qa": [
+        {"question": "Why are all constant resistance circles tangent at Γ = +1 + j0?", "answer": "As |x| → ∞ for any finite r, z → ∞ so Γ = (z - 1)/(z + 1) → +1."},
+        {"question": "Which point represents a short circuit and which represents an open circuit?", "answer": "Short circuit (Z = 0) lies at Γ = -1 (leftmost rim); open circuit (|Z| → ∞) lies at Γ = +1 (rightmost rim)."}
+      ],
+      "recommended_experiment_id": 4,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.4", "SMITH CHART.IO RF Engine: ReflectionCalculator"]
+    },
+    {
+      "id": "impedance_normalization",
+      "topic": "Normalized Impedance & Admittance",
+      "category": "Impedance",
+      "keywords": ["normalize", "normalization", "normalized impedance", "admittance", "conductance", "susceptance", "why normalize"],
+      "synonyms": ["z = Z/Z0", "y = Z0/Z", "why do we normalize impedance", "complex impedance"],
+      "formulas": [
+        {
+          "expression": "z = Z / Z₀ = r + jx   |   Y = 1 / Z = G + jB   |   y = Z₀ · Y = 1 / z = g + jb",
+          "variables": "R resistance (Ω), X reactance (Ω), G conductance (S), B susceptance (S)",
+          "units": "Z, Z₀ in Ω; Y in Siemens (S); z, y dimensionless",
+          "assumptions": "Real positive reference impedance Z₀ > 0; non-zero finite Z for admittance inversion.",
+          "provenance": "Standard RF network normalization convention."
+        }
+      ],
+      "summary_en": "Normalizing impedance by dividing by Z₀ makes one universal Smith Chart applicable to 50 Ω, 75 Ω, 300 Ω, or any positive system impedance.",
+      "explanation_en": "Without normalization, a different chart would be required for every characteristic impedance Z₀. Using z = Z/Z₀ puts the matched condition at z = 1 + j0 for all systems. Converting to normalized admittance y = 1/z corresponds geometrically to a 180° rotation through the chart origin (Γ_y = -Γ_z), which makes parallel/shunt stub additions simple linear additions of b = b_load + b_stub.",
+      "explanation_ta": "மின்மறுப்பை Z₀ ஆல் வகுத்து அளவுப்படுத்தினால் (z = Z/Z₀), 50 Ω, 75 Ω அல்லது எந்த Z₀ அமைப்புக்கும் ஒரே ஸ்மித் விளக்கப்படத்தை பயன்படுத்தலாம். Admittance (y = 1/z) காண்பது வரைபடத்தில் 180° சுழற்சிக்கு சமம்.",
+      "explanation_tanglish": "Impedance-a Z₀-ala divide panni normalize panna (z = Z/Z₀), 50 Ω, 75 Ω endha system-kum orey Smith Chart use pannalam. Parallel/shunt element add panna y = 1/z (180° rotation across center) romba easy-a irukkum.",
+      "steps_en": [
+        "1. Compute z = Z / Z₀ = (R/Z₀) + j(X/Z₀).",
+        "2. Series elements add directly in z: z_new = z + jx_series.",
+        "3. Rotate 180° (invert Γ → -Γ) to convert z to normalized admittance y = g + jb = 1/z.",
+        "4. Shunt elements add directly in y: y_new = y + jb_shunt."
+      ],
+      "worked_example": "For Z = 25 + j25 Ω and Z₀ = 50 Ω: z = 0.5 + j0.5; y = 1/(0.5 + j0.5) = 1.0 - j1.0; physical Y = 0.02 - j0.02 S.",
+      "viva_qa": [
+        {"question": "Why convert to admittance before adding a shunt stub?", "answer": "Parallel components sum directly in admittance (Y_total = Y_line + Y_stub), avoiding complicated parallel impedance fractions."},
+        {"question": "How is a point z related to y on the Smith Chart?", "answer": "They have equal reflection magnitudes and opposite angles: Γ(y) = -Γ(z), a 180° rotation about the center."}
+      ],
+      "recommended_experiment_id": 1,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.4", "SMITH CHART.IO RF Engine: ImpedanceValue"]
+    },
+    {
+      "id": "reflection_vswr_rl",
+      "topic": "Reflection Coefficient, VSWR, Return Loss & Mismatch Loss",
+      "category": "Metrics",
+      "keywords": ["gamma", "reflection coefficient", "vswr", "swr", "return loss", "s11", "mismatch loss", "accepted power", "reflected power"],
+      "synonyms": ["standing wave ratio", "calculate reflection coefficient", "calculate vswr", "power fraction"],
+      "formulas": [
+        {
+          "expression": "Γ = (Z - Z₀)/(Z + Z₀),  VSWR = (1 + |Γ|)/(1 - |Γ|),  RL = -20 log₁₀(|Γ|)",
+          "variables": "|Γ| reflection magnitude, RL return loss (dB), S11_dB = -RL",
+          "units": "|Γ| in [0,1]; VSWR in [1,∞); RL in dB; ML = -10 log₁₀(1 - |Γ|²) in dB",
+          "assumptions": "Passive load (Re(Z) ≥ 0 ⇒ |Γ| ≤ 1). VSWR is undefined if |Γ| > 1 (active source).",
+          "provenance": "Traveling-wave power conservation (Pozar, Ch. 2)."
+        }
+      ],
+      "summary_en": "Reflection coefficient Γ quantifies amplitude and phase of the backward wave, while VSWR, Return Loss, and Mismatch Loss express standing-wave severity and power transfer into the load terminals.",
+      "explanation_en": "For a passive load: Γ = 0 means a perfect match (VSWR = 1, RL = ∞ dB, ML = 0 dB, 100% accepted power). For open, short, or purely reactive loads (r = 0), |Γ| = 1 ⇒ VSWR = ∞, RL = 0 dB, and 0% accepted power. Crucially, Accepted Power (1 - |Γ|²) measures net power delivered past the feed plane into the load network, NOT antenna radiation efficiency (which also depends on ohmic/dielectric losses inside the radiator).",
+      "explanation_ta": "எதிரொளிப்பு குணகம் Γ என்பது பின்னோக்கிச் செல்லும் அலையின் அளவு மற்றும் கோணம். Γ = 0 எனில் VSWR = 1 (சிறந்த பொருத்தம்), Return Loss = ∞ dB. Open/Short சுமைகளுக்கு |Γ| = 1, VSWR = ∞. ஏற்றுக்கொள்ளப்பட்ட சக்தி (1 - |Γ|²) என்பது ஆண்டெனா கதிர்வீச்சு திறன் அல்ல.",
+      "explanation_tanglish": "Gamma (Γ) na reflected wave/incident wave ratio. Perfect match-na |Γ|=0, VSWR=1, RL=∞ dB, 100% power load-ku pogum. Short/open/pure reactance-na |Γ|=1, VSWR=∞, 0 dB RL. Important: Accepted power (1-|Γ|²) vera, antenna radiation efficiency vera!",
+      "steps_en": [
+        "1. Compute Γ = (Z - Z₀)/(Z + Z₀) and take magnitude |Γ|.",
+        "2. Check singularity: if |Γ| ≈ 0 then VSWR = 1 and RL = ∞; if |Γ| = 1 then VSWR = ∞ and RL = 0 dB.",
+        "3. Compute P_refl / P_inc = |Γ|² and P_acc / P_inc = 1 - |Γ|².",
+        "4. Compute Mismatch Loss ML = -10 log₁₀(1 - |Γ|²) dB."
+      ],
+      "worked_example": "For Z = 100 Ω, Z₀ = 50 Ω: Γ = 1/3 ≈ 0.3333 ∠ 0°, VSWR = 2.000, RL = 9.54 dB (S11 = -9.54 dB), Reflected Power = 11.11%, Accepted Power = 88.89%, ML = 0.51 dB.",
+      "viva_qa": [
+        {"question": "Why must we distinguish accepted power from antenna radiation efficiency?", "answer": "Accepted power 1-|Γ|² only quantifies mismatch reflection at the port; a lossy resistor with 50 Ω has 100% accepted power yet 0% radiation efficiency."},
+        {"question": "Can VSWR be less than 1 for a passive load?", "answer": "No. Passive loads satisfy 0 ≤ |Γ| ≤ 1, so VSWR ≥ 1 always."}
+      ],
+      "recommended_experiment_id": 3,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.1–2.3", "SMITH CHART.IO RF Engine: ReflectionCalculator, PowerCalculator"]
+    },
+    {
+      "id": "open_short_reactive_loads",
+      "topic": "Open Circuit, Short Circuit & Purely Reactive Loads",
+      "category": "Singularities",
+      "keywords": ["open circuit", "short circuit", "purely reactive", "explain open and short", "rim", "total reflection", "unit circle"],
+      "synonyms": ["singularity", "infinite impedance", "zero impedance", "pure capacitor", "pure inductor"],
+      "formulas": [
+        {
+          "expression": "Short (Z = 0): Γ = -1 + j0   |   Open (Z → ∞): Γ = +1 + j0   |   Pure jX: |Γ| = 1, θ_Γ = 2 atan2(Z₀, X) or atan2(2XZ₀, X² - Z₀²)",
+          "variables": "X reactive component (Ω), Z₀ reference impedance (Ω)",
+          "units": "Ω, dimensionless Γ",
+          "assumptions": "Ideal lossless short, open, or pure reactance (R = 0).",
+          "provenance": "Boundary of passive Smith Chart |Γ| = 1."
+        }
+      ],
+      "summary_en": "Ideal short circuits, open circuits, and purely reactive loads all lie on the outer perimeter |Γ| = 1 where VSWR is mathematically infinite and net accepted power is zero.",
+      "explanation_en": "A short circuit has zero voltage across the load (V = 0), forcing a phase-inverted reflection Γ = -1 (180°). An open circuit forces zero current (I = 0), giving an in-phase reflection Γ = +1 (0°). Purely reactive loads (Z = 0 + jX) reflect 100% of incident power (|Γ| = 1, Return Loss = 0 dB) while shifting the phase around the unit rim. SMITH CHART.IO explicitly reports ∞ / Undefined states rather than placeholder values like 999.",
+      "explanation_ta": "Short circuit (Z=0) புள்ளியில் Γ = -1 (180°). Open circuit (Z→∞) புள்ளியில் Γ = +1 (0°). தூய எதிர்வினை சுமைகள் (Z=jX) |Γ| = 1 வட்டத்தின் வெளி விளிம்பில் இருக்கும்; இங்கு VSWR = ∞.",
+      "explanation_tanglish": "Short circuit (Z=0) na Γ = -1 (left rim), voltage minimum anga irukkum. Open circuit (Z=∞) na Γ = +1 (right rim), voltage maximum. Pure reactive load (+jX or -jX) outer circle |Γ|=1 mela okkarum; 100% power reflect aagum, VSWR = ∞.",
+      "steps_en": [
+        "1. For Z = 0: Z - Z₀ = -Z₀ ⇒ Γ = -1, VSWR = ∞, d_min = 0 λ.",
+        "2. For |Z| → ∞: Γ = +1, VSWR = ∞, d_max = 0 λ.",
+        "3. For Z = 0 + jX: |Γ| = |(jX - Z₀)/(jX + Z₀)| = 1 because numerator and denominator have equal magnitude."
+      ],
+      "worked_example": "At Z₀ = 50 Ω and Z = 0 + j50 Ω: Γ = (j1 - 1)/(j1 + 1) = 0 + j1 = 1.0 ∠ +90°, VSWR = ∞, RL = 0 dB, Accepted Power = 0%.",
+      "viva_qa": [
+        {"question": "Why does a short-circuited λ/4 stub act as an open circuit?", "answer": "Moving λ/4 moves 180° clockwise (WTG) around the Smith Chart rim from Γ = -1 (short) to Γ = +1 (open)."}
+      ],
+      "recommended_experiment_id": 2,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.2", "SMITH CHART.IO Numerical Validation Spec"]
+    },
+    {
+      "id": "transmission_line_rotation",
+      "topic": "Transmission Line Transformations, Guided Wavelength & WTG/WTL",
+      "category": "Transmission Lines",
+      "keywords": ["transmission line", "wavelength toward generator", "wtg", "wtl", "velocity factor", "guided wavelength", "input impedance", "lossy", "alpha", "beta", "quarter wave", "half wave"],
+      "synonyms": ["t-line", "explain wavelength toward generator", "coaxial", "physical length", "electrical length"],
+      "formulas": [
+        {
+          "expression": "Z_in(ℓ) = Z₀ [Z_L + Z₀ tanh(γℓ)] / [Z₀ + Z_L tanh(γℓ)],  γ = α + jβ,  λ_g = (c · VF) / f",
+          "variables": "α attenuation (Np/m), β = 2π/λ_g phase constant (rad/m), ℓ physical length (m), VF velocity factor ∈ (0,1]",
+          "units": "ℓ, λ_g in m; f in Hz; c = 299,792,458 m/s",
+          "assumptions": "Single TEM/quasi-TEM mode; physical sweep mode keeps ℓ fixed while β scales with frequency.",
+          "provenance": "Telegrapher's equations solution (Pozar, Sec. 2.1, 2.7)."
+        }
+      ],
+      "summary_en": "A lossless transmission line rotates the normalized impedance clockwise along a constant-|Γ| circle when moving toward the generator (WTG), completing one full 360° revolution every 0.5 λ_g.",
+      "explanation_en": "Because Γ_in(ℓ) = Γ_L e^(-2γℓ) = Γ_L e^(-2αℓ) e^(-j2βℓ), lossless lines preserve |Γ| and decrease the phase angle by 2βℓ = 4π(ℓ/λ_g) (clockwise = Wavelengths Toward Generator, WTG). Moving toward the load (WTL) rotates counterclockwise. Lossy lines (α > 0) spiral inward exponentially toward Z₀ as waves attenuate along the line. Quarter-wave sections (0.25 λ_g) rotate 180° and invert impedance: Z_in = Z₀²/Z_L; half-wave sections (0.50 λ_g) rotate 360° and repeat Z_in = Z_L.",
+      "explanation_ta": "மின்னிழப்பற்ற கடத்தி (Lossless line) மூலம் ஜெனரேட்டரை நோக்கி (WTG) நகரும்போது ஸ்மித் விளக்கப்படத்தில் புள்ளி கடிகார திசையில் (Clockwise) நிலையான VSWR வட்டத்தில் சுழலும். 0.5 λ_g என்பது 360° முழு சுற்றாகும்; 0.25 λ_g (180°) மின்மறுப்பை தலைகீழாக்கும்.",
+      "explanation_tanglish": "Generator pakkam (WTG) pona Smith Chart-la clockwise rotation; Load pakkam (WTL) pona anticlockwise rotation. 0.5 λ_g travel panna 360° full round mudiyum, adhanala Z_in = Z_L. 0.25 λ_g pona 180° invert aagum (Z_in = Z₀²/Z_L). Line loss (α>0) irundha spiral ulla pogum.",
+      "steps_en": [
+        "1. Compute guided wavelength λ_g = (c · VF) / f.",
+        "2. Determine electrical length θ = βℓ = 2π(ℓ / λ_g).",
+        "3. Evaluate tanh(γℓ) with γ = α + jβ (or j tan(βℓ) if α = 0).",
+        "4. Rotate Γ clockwise by 2βℓ (and scale by e^(-2αℓ)) to read Z_in."
+      ],
+      "worked_example": "At f = 1.0 GHz, VF = 0.66: λ_g = 0.19786 m. A 0.25 λ_g line (49.47 mm) with Z₀ = 50 Ω transforms Z_L = 100 Ω into Z_in = 50²/100 = 25 Ω.",
+      "viva_qa": [
+        {"question": "Why does 0.5 λ complete a full 360° circle instead of 180°?", "answer": "The reflection coefficient phase shifts by 2βℓ = 4π(ℓ/λ_g) due to round-trip incident + reflected wave delay."},
+        {"question": "What happens in a lossy transmission line?", "answer": "|Γ| shrinks by e^(-2αℓ), spiraling toward Z₀ as distance increases."}
+      ],
+      "recommended_experiment_id": 7,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.1, 2.7", "SMITH CHART.IO RF Engine: TransmissionLineMath"]
+    },
+    {
+      "id": "standing_waves_vmax_vmin",
+      "topic": "Standing Waves, Voltage Maxima & Minima",
+      "category": "Transmission Lines",
+      "keywords": ["standing wave", "vmax", "vmin", "dmax", "dmin", "voltage minimum", "voltage maximum", "reverse solve"],
+      "synonyms": ["slotted line", "d_min", "d_max", "distance to first voltage minimum"],
+      "formulas": [
+        {
+          "expression": "|V(d)| = |V⁺| √(1 + |Γ|² + 2|Γ| cos(θ_Γ - 2βd))   |   d_max = θ_Γ / (4π) mod 0.5 λ",
+          "variables": "d distance toward generator (m or λ), θ_Γ reflection angle (rad)",
+          "units": "d_max, d_min in wavelengths λ_g (0.25 λ separation)",
+          "assumptions": "Undefined d_max/d_min when |Γ| = 0 (flat line has no standing wave peaks).",
+          "provenance": "Forward + backward traveling wave superposition."
+        }
+      ],
+      "summary_en": "Superposition of incident and reflected waves produces stationary voltage maxima and minima separated by λ_g/4 along the transmission line.",
+      "explanation_en": "At V_max, incident and reflected waves add in phase (|V⁺|(1 + |Γ|)); at V_min, they oppose (|V⁺|(1 - |Γ|)), whose ratio defines VSWR. From slotted-line measurements of VSWR and d_min, you can reverse-solve the unknown load impedance cleanly: |Γ| = (SWR - 1)/(SWR + 1) and θ_Γ = π + 4π(d_min/λ_g).",
+      "explanation_ta": "முன்னோக்கி மற்றும் பின்னோக்கிச் செல்லும் அலைகளின் கூட்டுவிளைவால் நிலை அலைகள் (Standing Waves) உருவாகின்றன. V_max மற்றும் V_min புள்ளிகளுக்கு இடையிலான தூரம் λ_g/4 ஆகும்.",
+      "explanation_tanglish": "Incident wave + reflected wave interferenced-la standing wave varum. V_max-kum V_min-kum gap exact-a 0.25 λ_g irukkum. Slotted line-la SWR & d_min therinja load impedance Z_L reverse solve pannalam.",
+      "steps_en": [
+        "1. Compute Γ = |Γ| ∠ θ_Γ from Z_L and Z₀.",
+        "2. Find first maximum where θ_Γ - 2βd = 0 (mod 2π) ⇒ d_max = θ_Γ / (4π) wrapped into [0, 0.5) λ.",
+        "3. First minimum lies ±0.25 λ away (cos = -1)."
+      ],
+      "worked_example": "If VSWR = 2.0 and first voltage minimum is d_min = 0.15 λ toward generator (Z₀ = 50 Ω): |Γ| = 1/3, θ_Γ = 180° + 360°×0.30 = 288° (-72°), giving Γ = 0.103 - j0.317 and Z_L = 50.6 - j33.5 Ω.",
+      "viva_qa": [
+        {"question": "Why is d_min preferred over d_max in slotted-line measurements?", "answer": "Standing-wave minima are sharper than broad maxima, yielding more accurate position readings."}
+      ],
+      "recommended_experiment_id": 8,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.2", "SMITH CHART.IO RF Engine: ReverseSolver"]
+    },
+    {
+      "id": "single_stub_matching",
+      "topic": "Single Shunt-Stub Impedance Matching",
+      "category": "Matching",
+      "keywords": ["single stub", "stub matching", "shunt stub", "open stub", "short stub", "g=1", "solve single stub"],
+      "synonyms": ["solve single-stub matching", "d and l", "single-stub tuner"],
+      "formulas": [
+        {
+          "expression": "y(d) = 1 + jb  ⇒  Re(1 / z_in(d)) = 1;   b_stub = -b",
+          "variables": "d line distance from load to stub, ℓ_s stub length (open: b_s = tan(βℓ_s), short: b_s = -cot(βℓ_s))",
+          "units": "d, ℓ_s in λ_g or m",
+          "assumptions": "Real positive Z₀, Re(Z_L) > 0 (purely reactive loads cannot be matched with passive lossless networks).",
+          "provenance": "Pozar, Microwave Engineering 4e, Sec. 5.2; SMITH CHART.IO Gamma-plane intersection solver."
+        }
+      ],
+      "summary_en": "Single-stub matching places a main line of length d to bring normalized conductance to g = 1, then cancels the residual susceptance +jb using a shunt open or shorted stub with susceptance -jb.",
+      "explanation_en": "Any non-zero resistive load (R_L > 0, Z_L finite) intersects the g = 1 constant-conductance circle twice per 0.5 λ rotation, yielding two valid solution branches (typically choosing the shorter line d₁ to minimize loss and increase bandwidth). Purely reactive loads (R_L = 0) trace the outer rim |Γ| = 1 and never enter g = 1 interiorly, so they cannot be matched.",
+      "explanation_ta": "ஒற்றை ஸ்டப் பொருத்தத்தில் (Single-Stub Matching), முதலில் மெயின் லைன் தூரம் 'd' மூலம் மின்மறுப்பை g = 1 வட்டத்திற்குக் கொண்டு வந்து, பின்பு Shunt Stub மூலம் மிச்சமுள்ள எதிர்வினையை (jb) நீக்கி 1 + j0 மையத்திற்குக் கொண்டு வருகிறோம்.",
+      "explanation_tanglish": "Single stub matching 2 steps: Step 1: Load-la irundhu distance d T-line pottu g=1 circle-ku kondu varanum (y = 1 + jb). Step 2: Shunt open/short stub add panni -jb cancel pannina center z=1+j0 match kidaikkum! Two branches kidaikkum; shorter length select panna bandwidth better.",
+      "steps_en": [
+        "1. Plot Z_L / Z₀ and rotate 180° to admittance y_L = g_L + jb_L.",
+        "2. Rotate clockwise along constant-|Γ| circle toward generator until intersecting g = 1 at two points y₁ = 1 + jb₁ and y₂ = 1 + jb₂ ⇒ gives distances d₁, d₂.",
+        "3. Design shunt stub susceptance b_stub = -b:",
+        "   • Short stub: b_s = -cot(2π ℓ_s/λ) ⇒ ℓ_s/λ = atan2(1, -b_s)/(2π) mod 0.5",
+        "   • Open stub: b_s = +tan(2π ℓ_s/λ) ⇒ ℓ_s/λ = atan2(b_s, 1)/(2π) mod 0.5"
+      ],
+      "worked_example": "Load Z_L = 15 + j10 Ω, Z₀ = 50 Ω: Shorted-stub Branch 1 gives d₁ ≈ 0.0445 λ, ℓ_s1 ≈ 0.0975 λ; Branch 2 gives d₂ ≈ 0.4220 λ, ℓ_s2 ≈ 0.4025 λ (both verify |Γ_in| < 1e-14 in NetworkSolver).",
+      "viva_qa": [
+        {"question": "Why are shorted stubs often preferred over open stubs at microwave frequencies?", "answer": "Shorted stubs radiate less parasitic energy from the end-effect and provide easier DC grounding."},
+        {"question": "Can every load Z_L with R_L > 0 be matched by a single shunt stub?", "answer": "Yes—every constant-VSWR circle with |Γ| < 1 intersects the g = 1 circle at two points."}
+      ],
+      "recommended_experiment_id": 10,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 5.2", "SMITH CHART.IO RF Engine: MatchingSolver.solveSingleStub"]
+    },
+    {
+      "id": "double_stub_matching",
+      "topic": "Double Shunt-Stub Matching & Forbidden Region",
+      "category": "Matching",
+      "keywords": ["double stub", "forbidden region", "rotated g=1", "spacing", "g_max", "auxiliary circle"],
+      "synonyms": ["two stub tuner", "double-stub matching", "lambda/8 spacing"],
+      "formulas": [
+        {
+          "expression": "g_L > g_max = 1 / sin²(βd)  ⇒  Forbidden Region (unmatchable without shifting reference plane)",
+          "variables": "d spacing between stubs (commonly λ/8 or 3λ/8), g_L normalized load conductance",
+          "units": "d in λ_g or m; g dimensionless",
+          "assumptions": "Both stubs share Z₀; fixed spacing d.",
+          "provenance": "Pozar, Microwave Engineering 4e, Sec. 5.3; rotated auxiliary circle intersection."
+        }
+      ],
+      "summary_en": "Double-stub tuners use two fixed-position shunt stubs separated by d (usually λ/8), avoiding mechanical sliding contacts at the cost of a forbidden conductance region g_L > 1/sin²(βd).",
+      "explanation_en": "Stub 1 (at the load) adjusts susceptance along the constant-g_L circle until the rotated transmission line d places the intermediate admittance onto the g = 1 circle at stub 2's plane. Equivalently, stub 1 places y₁ onto the rotated auxiliary g = 1 circle. If g_L exceeds g_max = 1/sin²(βd) (for λ/8 spacing, g_max = 2.0), the constant-g_L circle never intersects the rotated auxiliary circle.",
+      "explanation_ta": "இரட்டை ஸ்டப் பொருத்தத்தில் (Double-Stub Matching), இரு நிலையான இடங்களில் உள்ள ஸ்டப்கள் d தூரத்தால் பிரிக்கப்பட்டிருக்கும். ஆனால் g_L > 1/sin²(βd) எனில் தடுக்கப்பட்ட பகுதி (Forbidden Region) ஏற்படும்.",
+      "explanation_tanglish": "Double stub-la stub position move panna theva illa, aana spacing d (usually λ/8) fixed-a irukkum. g_L > 1/sin²(βd) (e.g. g_L > 2 for λ/8) irundha 'Forbidden Region' — match aagadhu! Solution-na extra line ahead pottu g_L koraikkanum.",
+      "steps_en": [
+        "1. Compute forbidden conductance limit g_max = 1 / sin²(2π d/λ). If g_L > g_max, report forbidden region.",
+        "2. Add Stub 1 susceptance b₁ to reach g_L + j(b_L + b₁) lying on the rotated auxiliary g = 1 circle.",
+        "3. Transform through spacing line d to reach y₂ = 1 + jb₂ at Stub 2 plane.",
+        "4. Choose Stub 2 susceptance b₂_stub = -b₂ to match to z = 1 + j0."
+      ],
+      "worked_example": "For Z_L = 60 + j80 Ω (Z₀ = 50 Ω, d = 0.125 λ): y_L = 0.30 - j0.40 ⇒ g_L = 0.30 ≤ 2.0 (matchable). Short-stub solution yields two exact branches verified by NetworkSolver.",
+      "viva_qa": [
+        {"question": "Why is d = λ/2 spacing unusable in a double-stub tuner?", "answer": "When d = nλ/2, sin(βd) = 0 so the rotated circle sits right on top of g = 1; only loads already having g_L = 1 could be matched."}
+      ],
+      "recommended_experiment_id": 11,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 5.3", "SMITH CHART.IO RF Engine: MatchingSolver.solveDoubleStub"]
+    },
+    {
+      "id": "quarter_wave_transformer",
+      "topic": "Quarter-Wave Impedance Transformer",
+      "category": "Matching",
+      "keywords": ["quarter wave", "quarter-wave", "lambda/4", "transformer", "sqrt", "zq"],
+      "synonyms": ["quarter wave matching", "z_t = sqrt(z0 * rl)", "real load matching"],
+      "formulas": [
+        {
+          "expression": "Z_q = √(Z₀ · R_L)   with physical length ℓ = λ_g / 4 = (c · VF) / (4 f₀)",
+          "variables": "Z_q transformer characteristic impedance (Ω), R_L purely real positive load resistance (Ω)",
+          "units": "Ω, m",
+          "assumptions": "Applies directly to purely real R_L > 0 at design center frequency f₀ (complex loads require prior phase offset or reactance cancellation).",
+          "provenance": "Special case of lossless line equation with βℓ = π/2 ⇒ Z_in = Z_q² / R_L."
+        }
+      ],
+      "summary_en": "A quarter-wave section of characteristic impedance Z_q = √(Z₀ · R_L) transforms any real positive load R_L to exact Z₀ at the design frequency.",
+      "explanation_en": "Because tan(βℓ) → ∞ at ℓ = λ_g/4, the input impedance becomes Z_in = Z_q² / R_L. Setting Z_in = Z₀ uniquely gives Z_q = √(Z₀ R_L). It is narrowband when |R_L / Z₀| is large, whereas multi-section binomial or Chebyshev quarter-wave transformers broaden bandwidth.",
+      "explanation_ta": "கால்-அலைநீள மின்மாற்றி (Quarter-wave transformer) Z_q = √(Z₀ · R_L) எனும் தனித்துவ மின்மறுப்பு கொண்ட λ/4 நீளக் கடத்தி வழியாக மெய் மின்எதிர்ப்பு R_L ஐ Z₀ உடன் பொருத்துகிறது.",
+      "explanation_tanglish": "Real load R_L matum irundha simplest match: λ_g/4 length-la oru line vechu adhan impedance Z_q = √(Z₀ * R_L) set pannunga! Eg: 100 Ω-a 50 Ω match panna √5000 = 70.71 Ω line potta center freq-la exact match.",
+      "steps_en": [
+        "1. Verify load is purely real R_L > 0 (or offset to real axis first).",
+        "2. Compute Z_q = √(Z₀ · R_L).",
+        "3. Set electrical length 0.25 λ_g (or physical length λ_g / 4)."
+      ],
+      "worked_example": "Match R_L = 100 Ω to Z₀ = 50 Ω at 1.0 GHz (VF = 1): Z_q = √(50 × 100) = 70.7107 Ω, ℓ = 74.95 mm.",
+      "viva_qa": [
+        {"question": "How do you match a complex load Z_L = R + jX using a quarter-wave transformer?", "answer": "First insert a short line section d moving the load to a purely real resistance on the horizontal axis, then apply Z_q = √(Z₀ · R_real)."}
+      ],
+      "recommended_experiment_id": 9,
+      "references": ["Pozar, Microwave Engineering 4e, Sec. 2.5", "SMITH CHART.IO RF Engine: MatchingSolver.solveQuarterWave"]
+    },
+    {
+      "id": "l_pi_t_matching_networks",
+      "topic": "Lumped L-Section, Pi & T Matching Networks (and Comparison)",
+      "category": "Matching",
+      "keywords": ["l network", "l-section", "pi network", "t network", "compare pi and t", "pi matching", "t matching", "q factor", "quality factor", "custom target"],
+      "synonyms": ["lumped element matching", "compare pi and t matching", "conjugate match", "high-pass low-pass"],
+      "formulas": [
+        {
+          "expression": "Q = √(R_max / R_min - 1)  (L-section fixed Q)   |   Pi/T: choose loaded Q ≥ max(Q_1, Q_2)",
+          "variables": "Loaded quality factor Q determines fractional bandwidth ≈ 1 / Q",
+          "units": "L in nH, C in pF, f in Hz, Z_target in Ω",
+          "assumptions": "Lumped approximation valid when component dimensions ≪ λ_g / 10.",
+          "provenance": "Pozar Sec. 5.1; Bowick RF Circuit Design Ch. 4."
+        }
+      ],
+      "summary_en": "L-sections use two reactive elements with a fixed loaded Q; Pi and T networks cascade back-to-back L sections via an intermediate virtual resistance R_v, giving independent control over Q, harmonic filtering, and bandwidth.",
+      "explanation_en": "Comparing Pi vs T matching:\n• Pi Network (Shunt–Series–Shunt): splits through R_v < min(R_source, R_load). Easily acts as a low-pass filter when series L and shunt C are used, suppresses harmonics, and absorbs transistor/antenna shunt capacitances—preferred for RF power amplifiers.\n• T Network (Series–Shunt–Series): splits through R_v > max(R_source, R_load). Convenient when matching very low impedances or when DC blocking in series paths is natural.\nFor custom target impedance matching (Z_in → Z_target), matching aims at Z_target rather than automatically forcing 50 Ω.",
+      "explanation_ta": "L-வலை (L-network) நிலையான Q மதிப்பைத் தரும். ஆனால் Pi (R_v < R_min) மற்றும் T (R_v > R_max) வலைகள் மூன்று கூறுகளைப் பயன்படுத்தி Q மதிப்பையும் அலைவரிசையையும் (Bandwidth) தனிப்பட்ட முறையில் கட்டுப்படுத்த உதவும்.",
+      "explanation_tanglish": "L-network-la 2 components, so Q fixed-a irukkum. Bandwidth control venum-na 3-element Pi or T poganum:\n• Pi network: low R_v use pannum (Shunt-Series-Shunt), harmonics filter panna & high Z to 50Ω match panna best.\n• T network: high R_v use pannum (Series-Shunt-Series), low resistance loads-ku convenient.",
+      "steps_en": [
+        "1. Identify R_target, X_target (usually 50 + j0 or custom Z_target) and load R_L + jX_L.",
+        "2. For L-network: absorb shunt/series placement depending on whether R_L > R_target or R_L < R_target.",
+        "3. For Pi: pick virtual resistance R_v = min(R_S, R_L)/(Q² + 1) < min(R_S, R_L) and cascade two L-sections.",
+        "4. For T: pick R_v = max(R_S, R_L)·(Q² + 1) > max(R_S, R_L) and cascade back-to-back."
+      ],
+      "worked_example": "To match 100 + j50 Ω to 50 Ω at 1 GHz using L-section or Pi/T: MatchingSolver computes both high-pass/low-pass inductor (nH) and capacitor (pF) values and verifies residual Γ against target Z_target.",
+      "viva_qa": [
+        {"question": "Why does a Pi or T network offer one more degree of freedom than an L-section?", "answer": "The third element decouples loaded Q (bandwidth and harmonic selectivity) from the transformation ratio R_load/R_source."}
+      ],
+      "recommended_experiment_id": 12,
+      "references": ["Bowick, RF Circuit Design 2e, Ch. 4", "SMITH CHART.IO RF Engine: MatchingSolver"]
+    },
+    {
+      "id": "broadband_frequency_sweep",
+      "topic": "Frequency Response, Broadband Matching & Bandwidth",
+      "category": "Bandwidth",
+      "keywords": ["bandwidth", "frequency sweep", "broadband", "fractional bandwidth", "physical sweep mode", "vswr threshold"],
+      "synonyms": ["resonance frequency", "passband", "frequency response"],
+      "formulas": [
+        {
+          "expression": "FBW = (f_high - f_low) / f_0,   θ(f) = θ(f_0) · (f / f_0)  (physical-length mode)",
+          "variables": "f_low, f_high VSWR ≤ threshold crossings, f_0 center/minimum-Γ frequency",
+          "units": "Frequency in Hz, FBW dimensionless or %",
+          "assumptions": "Physical lengths ℓ remain constant across sweep while electrical lengths scale proportionally with f.",
+          "provenance": "Physical-length transmission line sweep convention."
+        }
+      ],
+      "summary_en": "Physical components have fixed meter lengths, nH inductances, and pF capacitances—so electrical lengths and reactances vary with frequency, creating finite passband intervals where VSWR ≤ 2.0.",
+      "explanation_en": "SMITH CHART.IO evaluates frequency sweeps by holding physical lengths (ℓ in meters) fixed rather than freezing electrical wavelength ratios. If you keep fractional wavelength constant across frequency, bandwidth appears artificially infinite! Multi-section transformers or lower-Q matching stages widen the VSWR ≤ 2 passband.",
+      "explanation_ta": "அதிர்வெண் மாறும்போது இயற்பியல் நீளம் (ℓ மீட்டர்) மாறாது; ஆனால் மின் நீளம் (ℓ/λ_g) மாறும். எனவே VSWR ≤ 2.0 வரம்பிற்குள் இருக்கும் அதிர்வெண் இடைவெளி (Bandwidth) அளவிடப்படுகிறது.",
+      "explanation_tanglish": "Real life-la cable physical length (cm/mm) fixed; frequency maaruna electrical wavelength ℓ/λ_g maarum! Adhanala sweep pannum podhu VSWR curve U-shape-la varum. VSWR ≤ 2 (RL ≥ 9.54 dB) kulla irukkura gap thaan operating bandwidth.",
+      "steps_en": [
+        "1. Keep Physical Sweep Mode enabled so ℓ_m = (ℓ_λ at f₀) · λ_g(f₀) remains invariant.",
+        "2. Evaluate Z_in(f) and |Γ(f)| at each sweep point across [f_start, f_end].",
+        "3. Interpolate exact crossings where VSWR = threshold (e.g. 2.0)."
+      ],
+      "worked_example": "A λ/4 70.71 Ω transformer matching 100 Ω to 50 Ω centered at 1.0 GHz achieves VSWR ≤ 2.0 across ~0.35 GHz to ~1.65 GHz (~130% fractional bandwidth because transformation ratio is moderate 2:1).",
+      "viva_qa": [
+        {"question": "Why must electrical-length specs be converted to physical length during a sweep?", "answer": "Because θ = 2πfℓ / (c·VF) scales with frequency for any fixed physical copper trace or coaxial cable."}
+      ],
+      "recommended_experiment_id": 13,
+      "references": ["SMITH CHART.IO RF Engine: FrequencySweepEngine"]
+    },
+    {
+      "id": "microstrip_lines",
+      "topic": "Microstrip Transmission Lines (Hammerstad-Jensen)",
+      "category": "Planar Lines",
+      "keywords": ["microstrip", "epsilon_eff", "dielectric", "fr4", "rogers", "trace width", "substrate", "pcb"],
+      "synonyms": ["hammerstad", "effective permittivity", "pcb trace impedance"],
+      "formulas": [
+        {
+          "expression": "ε_eff ≈ (ε_r + 1)/2 + (ε_r - 1)/(2√(1 + 12 h/W)),   VF = 1 / √ε_eff",
+          "variables": "W trace width (mm), h dielectric height (mm), ε_r relative permittivity, t copper thickness (mm)",
+          "units": "W, h, t in mm; Z₀ in Ω",
+          "assumptions": "Quasi-static Hammerstad-Jensen model for homogeneous dielectric substrate; neglects high-frequency dispersion above multi-GHz cutoffs.",
+          "provenance": "Hammerstad & Jensen (1980); Pozar Sec. 3.8."
+        }
+      ],
+      "summary_en": "Microstrip lines support quasi-TEM propagation whose waves travel partly through the substrate (ε_r) and partly in air, giving effective permittivity 1 < ε_eff < ε_r and velocity factor VF = 1/√ε_eff.",
+      "explanation_en": "Narrower traces (smaller W/h) increase inductance and decrease capacitance, raising characteristic impedance Z₀. Thinner substrates shrink trace width required for 50 Ω. Always specify substrate thickness h, ε_r (e.g. FR-4 ≈ 4.4 or Rogers RO4350B ≈ 3.48), and copper thickness t.",
+      "explanation_ta": "மைக்ரோஸ்ட்ரிப் (Microstrip) தடங்களில் மின்காந்த அலை மின்முறிவுப் பொருள் மற்றும் காற்று வழியே பரவுவதால் பயனுறு மின்இயல்பு (ε_eff) ε_r ஐ விட குறைவாக இருக்கும். VF = 1/√ε_eff ஆகும்.",
+      "explanation_tanglish": "PCB-la irukkura microstrip trace-ku half wave air-layum half substrate-layum pogum, so 1 < ε_eff < ε_r irukkum. Trace width W koraicha Z₀ increase aagum; substrate height h increase pannalum Z₀ increase aagum.",
+      "steps_en": [
+        "1. Gather substrate ε_r, height h (mm), copper thickness t (mm), and target Z₀ (e.g. 50 Ω).",
+        "2. Synthesize W/h ratio via Hammerstad-Jensen inverse equations.",
+        "3. Compute ε_eff and guided velocity factor VF = 1 / √ε_eff for physical stub/line lengths."
+      ],
+      "worked_example": "FR-4 (ε_r = 4.4, h = 1.6 mm, t = 0.035 mm) requires W ≈ 3.06 mm for Z₀ ≈ 50 Ω, yielding ε_eff ≈ 3.33 and VF ≈ 0.548.",
+      "viva_qa": [
+        {"question": "Why is microstrip only quasi-TEM rather than pure TEM?", "answer": "The inhomogeneous air–dielectric interface introduces small longitudinal E_z and H_z components."}
+      ],
+      "recommended_experiment_id": 6,
+      "references": ["Hammerstad & Jensen, IEEE MTT-S 1980", "Pozar, Sec. 3.8"]
+    },
+    {
+      "id": "antenna_matching",
+      "topic": "Antenna Feedpoint Impedance & Efficiency Distinction",
+      "category": "Antennas",
+      "keywords": ["antenna", "dipole", "patch antenna", "radiation resistance", "radiation efficiency", "feedpoint", "2.4 ghz"],
+      "synonyms": ["antenna impedance matching", "half-wave dipole", "wifi antenna"],
+      "formulas": [
+        {
+          "expression": "P_acc = P_inc (1 - |Γ|²),   P_rad = η_rad · P_acc   ⇒   Total Efficiency η_tot = (1 - |Γ|²) · η_rad",
+          "variables": "η_rad = R_rad / (R_rad + R_loss) antenna radiation efficiency",
+          "units": "Powers in Watts (W), efficiency in [0, 1] or %",
+          "assumptions": "Mismatch loss occurs at the port; conductor/dielectric ohmic loss inside the antenna degrades η_rad separately.",
+          "provenance": "IEEE Std 145; Balanis Antenna Theory."
+        }
+      ],
+      "summary_en": "Matching an antenna feedpoint (such as a 73 + j42.5 Ω dipole at 2.4 GHz) maximizes accepted power (1 - |Γ|²), which multiplies with radiation efficiency to determine radiated power.",
+      "explanation_en": "A classic half-wavelength free-space thin dipole exhibits R_r ≈ 73 Ω and inductive X ≈ +42.5 Ω (reactive resonance can be tuned near ~0.48 λ). Matching to 50 Ω eliminates feedline reflections. Never mistake low VSWR alone for high antenna gain—an attenuator or dummy load has VSWR = 1.0 yet radiates 0%.",
+      "explanation_ta": "ஒரு ஆண்டெனாவின் உள்ளீட்டு மின்மறுப்பை (73 + j42.5 Ω போன்றவை) 50 Ω உடன் பொருத்தினால் ஏற்றுக்கொள்ளப்பட்ட சக்தி (Accepted power = 1 - |Γ|²) அதிகரிக்கும். ஆனால் ஆண்டெனா கதிர்வீச்சு திறன் η_rad தனியானது.",
+      "explanation_tanglish": "73 + j42.5 Ω dipole antenna-va 50 Ω cable-kku match pannina feedline reflection stop aagum (Accepted power 1-|Γ|² ~ 100%). Aana 50 Ω dummy load-kum VSWR 1.0 thaan, adhula radiation 0%! So Accepted power ≠ Radiation efficiency.",
+      "steps_en": [
+        "1. Import or enter measured antenna Z_in(f) at operating frequency (e.g. 2.4 GHz).",
+        "2. Inspect baseline |S11|, VSWR, and accepted power fraction.",
+        "3. Apply L-section, stub, or physical stub tuner to pull feedpoint into VSWR ≤ 1.5 across operating band."
+      ],
+      "worked_example": "At 2.4 GHz, Z_L = 73 + j42.5 Ω vs Z₀ = 50 Ω gives baseline |Γ| = 0.371 (VSWR = 2.18, Accepted Power = 86.2%). Adding an optimal L-section or single stub brings VSWR ≈ 1.00 (~100% accepted power).",
+      "viva_qa": [
+        {"question": "Does matching a mismatched antenna alter its directional radiation pattern?", "answer": "Not significantly for the radiator itself—passive matching improves power delivered to the antenna terminals without reshaping far-field geometry."}
+      ],
+      "recommended_experiment_id": 14,
+      "references": ["Balanis, Antenna Theory 4e, Ch. 2 & 4", "IEEE Std 145"]
+    },
+    {
+      "id": "vna_s_parameters_s1p_s2p",
+      "topic": "S-Parameters, VNA Measurements & S/Z/Y/ABCD Conversions",
+      "category": "VNA & Two-Port",
+      "keywords": ["s2p", "s1p", "s-parameters", "vna", "vector network analyzer", "abcd", "z matrix", "y matrix", "insertion loss", "analyze my s2p"],
+      "synonyms": ["touchstone", "s11", "s21", "s12", "s22", "s/z/y/abcd conversions", "explain my s2p measurement"],
+      "formulas": [
+        {
+          "expression": "RL = -20 log₁₀(|S11|),   IL = -20 log₁₀(|S21|),   Reciprocal: S12 = S21,   Lossless Unitary: |S11|² + |S21|² = 1",
+          "variables": "S11 input reflection, S21 forward transmission, Z₀ reference port impedance",
+          "units": "dB, degrees, Ω (Z matrix), S (Y matrix)",
+          "assumptions": "Linear time-invariant two-port terminated in equal positive Z₀; S→Z conversion singular when det(I - S) = 0.",
+          "provenance": "Pozar, Microwave Engineering 4e, Sec. 4.3–4.4; Touchstone v1.0 Spec."
+        }
+      ],
+      "summary_en": "Scattering (S) parameters measure traveling wave ratios at RF frequencies without requiring ideal opens or shorts; SMITH CHART.IO parses .s1p/.s2p files and converts between S, Z, Y, and ABCD matrices.",
+      "explanation_en": "At MHz/GHz frequencies, open/short terminations for Z/Y/ABCD testing cause parasitic oscillations and measurement errors. VNAs terminate unused ports in matched Z₀ to measure S11, S21, S12, and S22 directly (MAG/ANG, DB/ANG, or RI format in Touchstone files). From the 2×2 S matrix, SMITH CHART.IO computes exact Z = Z₀(I+S)(I-S)⁻¹, Y = Z⁻¹, and ABCD cascade parameters when non-singular.",
+      "explanation_ta": "உயர் அதிர்வெண்ணில் நேரடி Open/Short சோதனை கடினம் என்பதால் VNA கருவி S-அளவுருக்களை (S11, S21) Z₀ சுமையுடன் அளவிடுகிறது. .s1p மற்றும் .s2p கோப்புகளில் இருந்து Z, Y, ABCD அணிகளைக் கணக்கிடலாம்.",
+      "explanation_tanglish": "GHz range-la Z/Y direct measure panna open/short parasitic problem varum. Adhanala VNA 50 Ω match-la S11 (return loss) & S21 (insertion loss) edukum. Touchstone .s1p/.s2p import panni exact S↔Z↔Y↔ABCD convert pannalam.",
+      "steps_en": [
+        "1. Parse Touchstone option line `# <freqUnit> <param> <format> R <Z0>` (e.g. `# GHz S MA R 50`).",
+        "2. Inspect |S11| dB resonance dips, |S21| dB insertion loss, and |S11|² + |S21|² passive bound ≤ 1.",
+        "3. Convert 2×2 S-matrix to Z, Y, or ABCD at active marker frequency if det(I - S) ≠ 0."
+      ],
+      "worked_example": "If S11 = 0.2 ∠ 0° and S21 = 0.8 ∠ -45° at 50 Ω: RL = 13.98 dB, IL = 1.94 dB, |S11|² + |S21|² = 0.04 + 0.64 = 0.68 ≤ 1 (passive dissipative two-port).",
+      "viva_qa": [
+        {"question": "Why are S-parameters preferred over Z or Y parameters at GHz frequencies?", "answer": "Matched 50 Ω broadband terminations are practical and stable, whereas ideal open and short circuits across wide bands are impossible due to parasitics."},
+        {"question": "What does |S11|² + |S21|² > 1 indicate for a two-port measurement?", "answer": "Either an active amplifying device (gain), an uncalibrated VNA error, or noise beyond unity passivity."}
+      ],
+      "recommended_experiment_id": 15,
+      "references": ["Pozar, Sec. 4.3–4.4", "SMITH CHART.IO RF Engine: S2PParser & TwoPortConverter"]
+    },
+    {
+      "id": "tolerance_monte_carlo",
+      "topic": "Component Tolerances & Monte Carlo Passband Yield",
+      "category": "Statistical RF Design",
+      "keywords": ["tolerance", "monte carlo", "yield", "sensitivity", "component spread"],
+      "synonyms": ["seeded prng", "capacitor tolerance", "inductor tolerance", "5 percent"],
+      "formulas": [
+        {
+          "expression": "Yield (%) = 100 · (N_pass / N_trials),   pass ⇔ VSWR(trial) ≤ VSWR_max",
+          "variables": "N_trials random draws using deterministic fixed seed, component spread ±Δ%",
+          "units": "Percentage (%)",
+          "assumptions": "Uniform or truncated tolerances with fixed PRNG seed for reproducibility.",
+          "provenance": "SMITH CHART.IO Deterministic ToleranceEngine."
+        }
+      ],
+      "summary_en": "Real capacitors, inductors, and etched microstrip lengths have manufacturing tolerances; deterministic seeded Monte Carlo sweeps quantify yield and worst-case VSWR.",
+      "explanation_en": "High-Q matching networks magnify sensitivity to ±5% or ±10% component shifts, causing center frequency drift or degraded VSWR in production. Using a lower-Q matching topology or multi-stage network raises manufacturing yield.",
+      "explanation_ta": "உண்மையான மின்தேக்கி மற்றும் தூண்டி மதிப்புகளில் ±5% அளவு வேறுபாடுகள் இருக்கும். Monte Carlo சோதனை மூலம் உற்பத்தி வெற்றி விகிதத்தை (Yield) கணக்கிடலாம்.",
+      "explanation_tanglish": "Real components-la ±5% or ±10% error irukkum. High-Q circuit sensitive-a drift aagum. Seeded Monte Carlo run panni ethana percentage circuits VSWR spec pass aagudhu-nu check pannalam.",
+      "steps_en": [
+        "1. Specify tolerance percentages (±Δ%) for R, X, L, C, and line lengths.",
+        "2. Set seeded PRNG and trial count (e.g. N = 250).",
+        "3. Compare pass yield, mean VSWR, and 95th-percentile worst case."
+      ],
+      "worked_example": "A 50-trial ±5% tolerance analysis on a single-stub match reports exact reproducible pass rate and worst-case |Γ| when using the fixed seed.",
+      "viva_qa": [
+        {"question": "Why does high Q reduce manufacturing yield?", "answer": "Higher stored-to-dissipated energy makes input reactance vary steeply with small ΔL, ΔC, or Δf deviations."}
+      ],
+      "recommended_experiment_id": 12,
+      "references": ["SMITH CHART.IO RF Engine: ToleranceEngine"]
+    },
+    {
+      "id": "viva_virtual_labs_guide",
+      "topic": "Virtual Laboratory Procedures & Viva Preparation Guide",
+      "category": "Virtual Lab & Viva",
+      "keywords": ["viva", "viva questions", "experiment", "virtual lab", "suggest a suitable rf experiment", "lab procedure", "observation"],
+      "synonyms": ["laboratory", "oral questions", "recommend experiment", "lab manual"],
+      "formulas": [
+        {
+          "expression": "Experimental Error (%) = 100 · |Observed - Verified_RF_Engine| / |Verified_RF_Engine|  (undefined if reference = 0)",
+          "variables": "Verified reference values computed deterministically from immutable circuit snapshot",
+          "units": "Percentage (%)",
+          "assumptions": "All observations capture the actual student-built CircuitState snapshot; zero fabricated data.",
+          "provenance": "SMITH CHART.IO VirtualLab Session & Observation Engine."
+        }
+      ],
+      "summary_en": "15 guided & independent RF virtual laboratories with immutable circuit snapshots, real observation tables, percentage error calculation (undefined when denominator is zero), and vector PDF lab reports.",
+      "explanation_en": "Recommended starting experiments:\n• Beginners (Exp 1–4): Normalization, Short/Open/Reactive singularities, VSWR & Return Loss, Smith Chart Plotting.\n• Transmission Lines (Exp 5–8): Lossy Lines, Microstrip Parameters, λ/4 Inversion, Standing Wave Envelopes.\n• Impedance Matching (Exp 9–12): λ/4 Transformer, Single Stub, Double Stub, Lumped L-Section.\n• Systems & VNA (Exp 13–15): Bandwidth Sweep, 2.4 GHz Antenna Match, Touchstone VNA S11 Analysis.",
+      "explanation_ta": "15 மெய்நிகர் ஆய்வக சோதனைகள் மாணவர்கள் உருவாக்கும் சுற்றின் உண்மையான அளவீடுகளைப் பதிவு செய்கின்றன. ஆரம்ப நிலையில் சோதனை 1–4 மற்றும் பொருத்தத்திற்கு சோதனை 9–12 சிறந்தது.",
+      "explanation_tanglish": "Virtual Lab-la 15 experiments irukku: Beginners-ku Exp 1–4 (Normalization, Open/Short, VSWR, Smith Chart), Matching-ku Exp 9–12 (Quarter-wave, Single Stub, Double Stub, L-Section), Advanced-ku Exp 13–15 (Bandwidth, Antenna, VNA). Actual circuit snapshot-la irundhe PDF lab record varum!",
+      "steps_en": [
+        "1. Open Virtual RF Laboratory and pick Guided or Independent mode.",
+        "2. Launch starting load into Studio or Matching Studio and construct your solution.",
+        "3. Enter manual hand calculation and click Record Observation (captures actual CircuitState snapshot).",
+        "4. Review percentage error, answer Viva questions, and export printable PDF report."
+      ],
+      "worked_example": "For Exp 10 (Z_L = 15 + j10 Ω, Z₀ = 50 Ω), recording your tuned circuit computes actual VSWR, residual |Γ|, and percentage error against your hand calculation.",
+      "viva_qa": [
+        {"question": "Why is percentage error omitted/undefined when true |Γ| = 0 at a perfect match?", "answer": "Dividing by |Γ_true| = 0 is mathematically undefined; residual |Γ| or VSWR = 1.0 should be compared directly instead."}
+      ],
+      "recommended_experiment_id": 10,
+      "references": ["SMITH CHART.IO Virtual Lab Specification"]
+    }
+  ]
+}

@@ -6,60 +6,43 @@ class SchematicWidget extends StatelessWidget {
 
   const SchematicWidget({required this.elements, super.key});
 
+  String _formatLength(double value, bool isElectricalLength, double velocityFactor) {
+    if (isElectricalLength) {
+      return '${value.toStringAsFixed(3)} λ (VF=${velocityFactor.toStringAsFixed(2)})';
+    }
+    return '${(value * 100.0).toStringAsFixed(2)} cm (VF=${velocityFactor.toStringAsFixed(2)})';
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Horizontal list of components
-    // [Source] -> [Elem N] -> ... -> [Elem 1] -> [Load]
-    // Note: CircuitState.elements[0] is LOAD. elements[1..N] are added towards source.
-    // So schematic flow: Source (Left) -> ... -> Load (Right).
-    // Or Standard RF: Load (Right) -> Matching -> Source (Left).
-
-    // We will render Right-to-Left essentially, or reverse the list for Left-to-Right display.
-    // Standard Schematic: S (Source) ---- [ T-Line ] ---- [Load]
-
-    final reversedElements = elements.reversed.toList(); // [Last, ..., Load]
-    // If elements = [Load, Line], reversed = [Line, Load].
-    // We want to draw: Source -> Line -> Load.
-    // So reversed list order is correct for Left-to-Right drawing if we assume Source is at start of list?
-    // Wait. components added "sequentially from Load toward Source".
-    // [Load, Line1, Stub1].
-    // Physical: Source -> Stub1 -> Line1 -> Load.
-    // So `reversed` order [Stub1, Line1, Load] is correct for Left-to-Right schematic.
+    // Physical order left-to-right: Source -> Last element -> ... -> Load (index 0)
+    final reversedElements = elements.reversed.toList();
 
     return Container(
-      height: 120,
+      height: 124,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: Colors.grey[300]!),
+        color: Theme.of(context).cardColor,
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            "REAL-TIME SCHEMATIC",
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
-              color: Colors.grey,
-            ),
+            'REAL-TIME SCHEMATIC (SOURCE → LOAD)',
+            style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey),
           ),
           Expanded(
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: reversedElements.length + 1, // +1 for Source
-              separatorBuilder: (ctx, i) => Container(
-                width: 20,
-                height: 2,
-                color: Colors.black,
-                margin: const EdgeInsets.symmetric(horizontal: 0),
+              itemCount: reversedElements.length + 1,
+              separatorBuilder: (ctx, i) => Center(
+                child: Container(width: 20, height: 2, color: Theme.of(context).colorScheme.onSurface),
               ),
               itemBuilder: (ctx, i) {
-                if (i == 0) {
-                  return _buildSource();
-                }
-                return _buildElement(reversedElements[i - 1]);
+                if (i == 0) return _buildSource(context);
+                return _buildElement(context, reversedElements[i - 1]);
               },
             ),
           ),
@@ -68,7 +51,8 @@ class SchematicWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildSource() {
+  Widget _buildSource(BuildContext context) {
+    final fg = Theme.of(context).colorScheme.onSurface;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -77,63 +61,84 @@ class SchematicWidget extends StatelessWidget {
           height: 30,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            border: Border.all(color: Colors.black, width: 2),
+            border: Border.all(color: fg, width: 2),
           ),
-          child: const Center(
-            child: Text("S", style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
+          child: const Center(child: Text('S', style: TextStyle(fontWeight: FontWeight.bold))),
         ),
         const SizedBox(height: 4),
-        const Text("Source", style: TextStyle(fontSize: 10)),
+        const Text('Source', style: TextStyle(fontSize: 10)),
       ],
     );
   }
 
-  Widget _buildElement(CircuitElement e) {
+  Widget _buildElement(BuildContext context, CircuitElement e) {
+    final fg = Theme.of(context).colorScheme.onSurface;
     if (e is TransmissionLine) {
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 60,
+            width: 72,
             height: 20,
             decoration: BoxDecoration(
               border: Border(
-                top: const BorderSide(color: Colors.black, width: 2),
-                bottom: const BorderSide(color: Colors.black, width: 2),
+                top: BorderSide(color: fg, width: 2),
+                bottom: BorderSide(color: fg, width: 2),
               ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            "TL: ${(e.value * 100).toStringAsFixed(1)}cm",
-            style: const TextStyle(fontSize: 10),
-          ),
-        ],
-      );
-    } else if (e is ShortStub || e is OpenStub) {
-      return Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(width: 2, height: 20, color: Colors.black), // Tap
-          Container(
-            width: 20,
-            height: 40,
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.black),
-              color: Colors.grey[200],
             ),
             child: Center(
               child: Text(
-                e is ShortStub ? "S.C" : "O.C",
-                style: const TextStyle(fontSize: 8),
+                e.characteristicImpedance != null ? '${e.characteristicImpedance!.toStringAsFixed(0)}Ω' : 'TL',
+                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
               ),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            "Stub: ${(e.value * 100).toStringAsFixed(1)}cm",
-            style: const TextStyle(fontSize: 10),
+            _formatLength(e.value, e.isElectricalLength, e.velocityFactor),
+            style: const TextStyle(fontSize: 9, fontFamily: 'monospace'),
+          ),
+        ],
+      );
+    } else if (e is ShortStub) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(width: 2, height: 14, color: fg),
+          Container(
+            width: 28,
+            height: 32,
+            decoration: BoxDecoration(
+              border: Border.all(color: fg),
+              color: Colors.blue.withValues(alpha: 0.1),
+            ),
+            child: const Center(child: Text('S.C.', style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold))),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _formatLength(e.value, e.isElectricalLength, e.velocityFactor),
+            style: const TextStyle(fontSize: 9, fontFamily: 'monospace'),
+          ),
+        ],
+      );
+    } else if (e is OpenStub) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(width: 2, height: 14, color: fg),
+          Container(
+            width: 28,
+            height: 32,
+            decoration: BoxDecoration(
+              border: Border.all(color: fg),
+              color: Colors.orange.withValues(alpha: 0.1),
+            ),
+            child: const Center(child: Text('O.C.', style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold))),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _formatLength(e.value, e.isElectricalLength, e.velocityFactor),
+            style: const TextStyle(fontSize: 9, fontFamily: 'monospace'),
           ),
         ],
       );
@@ -142,41 +147,46 @@ class SchematicWidget extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 30,
-            height: 40,
+            width: 34,
+            height: 36,
             decoration: BoxDecoration(
-              color: Colors.black,
+              color: fg,
               borderRadius: BorderRadius.circular(4),
             ),
-            child: const Center(
+            child: Center(
               child: Text(
-                "ZL",
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
+                'ZL',
+                style: TextStyle(color: Theme.of(context).cardColor, fontWeight: FontWeight.bold),
               ),
             ),
           ),
           const SizedBox(height: 4),
-          const Text("Load", style: TextStyle(fontSize: 10)),
+          Text(
+            '${e.value.toStringAsFixed(1)}${e.imaginaryValue >= 0 ? '+' : '-'}j${e.imaginaryValue.abs().toStringAsFixed(1)}Ω',
+            style: const TextStyle(fontSize: 9, fontFamily: 'monospace'),
+          ),
         ],
       );
     } else {
-      // Series/Shunt Discrete
       return Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 30,
-            height: 20,
-            decoration: BoxDecoration(border: Border.all(color: Colors.black)),
-            child: const Center(
-              child: Icon(Icons.electrical_services, size: 16),
+            width: 44,
+            height: 24,
+            decoration: BoxDecoration(
+              border: Border.all(color: fg),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Center(
+              child: Text(
+                '${e.value.toStringAsFixed(2)}${e.unit}',
+                style: const TextStyle(fontSize: 8, fontFamily: 'monospace'),
+              ),
             ),
           ),
           const SizedBox(height: 4),
-          Text(e.displayName, style: const TextStyle(fontSize: 8)),
+          Text(e.displayName, style: const TextStyle(fontSize: 9)),
         ],
       );
     }
