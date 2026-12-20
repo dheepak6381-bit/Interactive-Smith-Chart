@@ -52,6 +52,8 @@ jobs:
           yes | "$SDK_MGR" --licenses > /dev/null || true
           "$SDK_MGR" "ndk;27.1.12297006" "cmake;3.22.1"
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.5'
@@ -88,8 +90,17 @@ jobs:
             echo "RELEASE_SIGNED=false" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Universal Offline Android APK
-        run: flutter build apk --release --dart-define=APP_ENV=local
+      - name: Build Universal Offline Android APK (with Maven rate-limit retry)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if flutter build apk --release --dart-define=APP_ENV=local; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed (likely transient Maven 429); retrying in 25s..."
+            sleep 25
+          done
+          exit 1
 
       - name: Build Split-per-ABI Offline Android APKs
         run: flutter build apk --release --split-per-abi --dart-define=APP_ENV=local
