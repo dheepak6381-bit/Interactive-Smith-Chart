@@ -1,0 +1,98 @@
+name: Offline web and Android release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_pages:
+        description: "Publish tested web candidate to GitHub Pages (main only)"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'smith_chart/**'
+      - '.github/workflows/offline-release.yml'
+      - 'scripts/prepare_offline_web.py'
+      - 'scripts/check_offline_source.py'
+  push:
+    branches: [main]
+    paths:
+      - 'smith_chart/**'
+      - '.github/workflows/offline-release.yml'
+      - 'scripts/prepare_offline_web.py'
+      - 'scripts/check_offline_source.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: smith_chart
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require upgraded source
+        run: python3 ../scripts/check_offline_source.py .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test --reporter expanded
+      - name: Build offline web bundle
+        run: flutter build web --release --dart-define=APP_ENV=local --base-href /Interactive-Smith-Chart/ --no-web-resources-cdn --pwa-strategy=none
+      - name: Prepare scoped offline cache
+        run: python3 ../scripts/prepare_offline_web.py build/web
+      - name: Upload web candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: smith-chart-web-candidate
+          path: smith_chart/build/web
+          if-no-files-found: error
+      - name: Upload Pages bundle
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy_pages && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: smith_chart/build/web
+      - name: Build Android test APK (not official signing)
+        run: flutter build apk --debug --dart-define=APP_ENV=local
+      - name: Prepare APK and checksum
+        run: |
+          mkdir -p release-candidate
+          cp build/app/outputs/flutter-apk/app-debug.apk release-candidate/SMITH-CHART-IO-v3-offline-TEST.apk
+          cd release-candidate
+          sha256sum SMITH-CHART-IO-v3-offline-TEST.apk > SHA256SUMS.txt
+      - name: Upload Android test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smith-chart-android-test-apk
+          path: smith_chart/release-candidate/
+          if-no-files-found: error
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_pages && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy candidate
+        id: deployment
+        uses: actions/deploy-pages@v4

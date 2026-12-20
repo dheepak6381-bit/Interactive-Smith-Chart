@@ -1,0 +1,22 @@
+# Local secrets, generated artifacts, and private data
+**/.dart_tool/
+**/build/
+**/node_modules/
+**/.firebase/
+**/.gradle/
+**/release-candidate/
+**/*-debug.log
+**/*.log
+**/.env
+**/.env.*
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*service-account*.json
+**/*serviceAccount*.json
+**/firebase-export-*/
+**/emulator-data/
+**/*.apk
+**/*.aab
+**/*.gguf
+**/*.task
