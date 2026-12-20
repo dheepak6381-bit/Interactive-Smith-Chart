@@ -37,6 +37,7 @@ import 'package:smith_chart/features/student/student_dashboard_page.dart';
 import 'package:smith_chart/features/learning/formula_explorer_page.dart';
 import 'package:smith_chart/features/learning/learning_center_page.dart';
 import 'package:smith_chart/features/ai_tutor/bilingual_tutor_page.dart';
+import 'package:smith_chart/ai/rf_knowledge_loader.dart';
 import 'package:smith_chart/data/local/local_database_service.dart';
 import 'package:smith_chart/data/repositories/classroom_repository.dart';
 import 'package:smith_chart/data/repositories/local_classroom_repository.dart';
@@ -50,7 +51,10 @@ import 'package:smith_chart/core/reporting/pdf_report_builder.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await LocalDatabaseService.instance.ensureInitialized();
+  // Warm SQLite and the offline RF knowledge base in the background so the
+  // very first frame renders immediately without waiting for wasm/JSON init.
+  unawaited(LocalDatabaseService.instance.ensureInitialized());
+  unawaited(RfKnowledgeRepository.loadBundled().then((_) {}, onError: (_) {}));
   String? envInitError;
 
   if (AppEnvConfig.isEmulator) {

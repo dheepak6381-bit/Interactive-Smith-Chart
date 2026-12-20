@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:smith_chart/config/app_environment.dart';
 import 'package:smith_chart/state/auth_state.dart';
 import 'package:smith_chart/ui/glass_panel.dart';
 import 'package:smith_chart/utils/auth_error_helper.dart';
@@ -111,7 +112,32 @@ class _LoginPageState extends State<LoginPage> {
                                 fontSize: 12,
                               ),
                             ),
-                            const SizedBox(height: 48),
+                            if (AppEnvConfig.isLocal) ...[
+                              const SizedBox(height: 16),
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0EA5E9).withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: const Color(0xFF38BDF8).withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(Icons.offline_bolt, color: Color(0xFF38BDF8), size: 18),
+                                    SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Offline Local Mode: Sign in enters your on-device Student/Faculty workspace instantly (saved locally, not synced to Firebase).',
+                                        style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 28),
                             if (_isFacultyLogin) ...[
                               TextField(
                                 controller: _usernameController,
@@ -205,8 +231,12 @@ class _LoginPageState extends State<LoginPage> {
 
                                         setState(() => _isLoading = true);
                                         try {
-                                          await Provider.of<AuthState>(context, listen: false)
-                                              .loginFaculty(user, pass);
+                                          final auth = Provider.of<AuthState>(context, listen: false);
+                                          if (AppEnvConfig.isLocal) {
+                                            await auth.loginLocalDemoFaculty(user);
+                                          } else {
+                                            await auth.loginFaculty(user, pass);
+                                          }
                                         } catch (e) {
                                           if (!context.mounted) return;
                                           ScaffoldMessenger.of(context).showSnackBar(
@@ -319,9 +349,18 @@ class _LoginPageState extends State<LoginPage> {
 
                                     setState(() => _isLoading = true);
                                     try {
-                                      await Provider.of<AuthState>(context, listen: false).loginStudent(
-                                        email, password, name.isEmpty ? email.split('@')[0] : name, isSignUp: _isStudentSignUp
-                                      );
+                                      final auth = Provider.of<AuthState>(context, listen: false);
+                                      final displayName = name.isEmpty ? email.split('@')[0] : name;
+                                      if (AppEnvConfig.isLocal) {
+                                        await auth.loginLocalDemoStudent(email, displayName);
+                                      } else {
+                                        await auth.loginStudent(
+                                          email,
+                                          password,
+                                          displayName,
+                                          isSignUp: _isStudentSignUp,
+                                        );
+                                      }
                                     } catch (e) {
                                       if (!context.mounted) return;
                                       ScaffoldMessenger.of(context).showSnackBar(

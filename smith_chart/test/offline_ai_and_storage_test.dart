@@ -286,4 +286,17 @@ void main() {
       expect(errors, isEmpty, reason: 'Overflow/layout errors at $vp');
     }
   });
+
+  test('AuthState local demo sign-in works cleanly in APP_ENV=local for student and faculty', () async {
+    final auth = AuthState();
+    await auth.loginLocalDemoStudent('9923005276@klu.ac.in', 'Dheepak');
+    expect(auth.role, UserRole.student);
+    expect(auth.uid, 'local_stu_9923005276@klu.ac.in');
+    expect(auth.institutionId, 'local_demo');
+
+    await auth.loginLocalDemoFaculty('v.muneeswaran@klu.ac.in');
+    expect(auth.role, UserRole.faculty);
+    expect(auth.uid, 'local_fac_v.muneeswaran@klu.ac.in');
+    expect(auth.isFacultyOrAdmin, isTrue);
+  });
 }

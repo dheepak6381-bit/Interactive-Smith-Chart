@@ -872,6 +872,8 @@ class SmithChartPainter extends CustomPainter {
     if (isTowardsGenerator != oldDelegate.isTowardsGenerator) return true;
     if (matchingMode != oldDelegate.matchingMode) return true;
     if (doubleStubSpacing != oldDelegate.doubleStubSpacing) return true;
+    if (isColorblindMode != oldDelegate.isColorblindMode) return true;
+    if (sweepTrace != oldDelegate.sweepTrace) return true;
     if (trajectory.length != oldDelegate.trajectory.length) return true;
     if (elements.length != oldDelegate.elements.length) return true;
 

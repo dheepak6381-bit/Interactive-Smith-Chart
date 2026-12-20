@@ -230,6 +230,40 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Instant local-only demo login when running in `APP_ENV=local` (offline/PWA/APK).
+  /// Strictly throws if called outside `AppEnvironment.local`.
+  Future<void> loginLocalDemoStudent(String email, String name) async {
+    if (!AppEnvConfig.isLocal) {
+      throw Exception('Local demo sign-in is only permitted in offline local mode.');
+    }
+    final cleanEmail = email.trim().toLowerCase();
+    _role = UserRole.student;
+    _uid = 'local_stu_$cleanEmail';
+    _institutionId = 'local_demo';
+    _userName = name.trim().isNotEmpty ? name.trim() : cleanEmail.split('@').first;
+    _isAssessmentComplete = true;
+    _hasFailedAssessment = false;
+    notifyListeners();
+  }
+
+  /// Instant local-only demo faculty login when running in `APP_ENV=local`.
+  /// Strictly throws if called outside `AppEnvironment.local`.
+  Future<void> loginLocalDemoFaculty(String email, {String? name}) async {
+    if (!AppEnvConfig.isLocal) {
+      throw Exception('Local demo sign-in is only permitted in offline local mode.');
+    }
+    final cleanEmail = email.trim().toLowerCase();
+    _role = UserRole.faculty;
+    _uid = 'local_fac_$cleanEmail';
+    _institutionId = 'local_demo';
+    _userName = (name != null && name.trim().isNotEmpty)
+        ? name.trim()
+        : cleanEmail.split('@').first;
+    _isAssessmentComplete = true;
+    _hasFailedAssessment = false;
+    notifyListeners();
+  }
+
   /// Guest access for free learning and simulation (works offline even if anonymous auth fails).
   Future<void> loginGuest() async {
     if (AppEnvConfig.requiresFirebase && Firebase.apps.isNotEmpty) {

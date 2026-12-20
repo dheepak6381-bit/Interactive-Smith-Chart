@@ -1,6 +1,5 @@
 import 'package:complex/complex.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:smith_chart/smith_chart_painter.dart';
 import 'package:smith_chart/models/circuit_element.dart';
 import 'dart:math' as math;
@@ -43,7 +42,7 @@ class SmithChartWidget extends StatefulWidget {
 }
 
 class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerProviderStateMixin {
-  Offset? _hoverPos;
+  final ValueNotifier<Offset?> _hoverPosNotifier = ValueNotifier<Offset?>(null);
   bool _panEnabled = true;
   bool _isDraggingLoad = false;
   bool _isDraggingRim = false;
@@ -80,6 +79,7 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
 
   @override
   void dispose() {
+    _hoverPosNotifier.dispose();
     _transformController.dispose();
     _animController.dispose();
     super.dispose();
@@ -155,8 +155,8 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
       setState(() {
         _isDraggingLoad = true;
         _panEnabled = false;
-        _hoverPos = event.localPosition;
       });
+      _hoverPosNotifier.value = event.localPosition;
     } else {
       double distFromCenter = (event.localPosition - Offset(center, center)).distance;
       if (distFromCenter >= radius * 0.85 && distFromCenter <= radius * 1.15) {
@@ -172,9 +172,7 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
 
   void _handlePointerMove(PointerMoveEvent event, double size) {
     if (_isDraggingLoad && widget.onUpdateLoad != null) {
-      setState(() {
-        _hoverPos = event.localPosition;
-      });
+      _hoverPosNotifier.value = event.localPosition;
 
       final center = size / 2;
       final radius = size / 2 * 0.85;
@@ -293,16 +291,12 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
             child: MouseRegion(
               onHover: (event) {
                 if (!_isDraggingLoad) {
-                  setState(() {
-                    _hoverPos = event.localPosition;
-                  });
+                  _hoverPosNotifier.value = event.localPosition;
                 }
               },
               onExit: (_) {
                 if (!_isDraggingLoad) {
-                  setState(() {
-                    _hoverPos = null;
-                  });
+                  _hoverPosNotifier.value = null;
                 }
               },
               child: Listener(
@@ -334,20 +328,30 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
                 ),
                 if (isMatched && matchedPoint != null)
                   Positioned(
-                    left: matchedPoint.dx - 24,
-                    top: matchedPoint.dy - 24,
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.greenAccent.withValues(alpha: 0.4),
+                    left: matchedPoint.dx - 18,
+                    top: matchedPoint.dy - 18,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.greenAccent.withValues(alpha: 0.25),
+                          border: Border.all(
+                            color: Colors.greenAccent.withValues(alpha: 0.8),
+                            width: 1.5,
+                          ),
+                        ),
                       ),
-                    ).animate(onPlay: (controller) => controller.repeat(reverse: true))
-                     .scale(begin: const Offset(0.5, 0.5), end: const Offset(1.2, 1.2), duration: 600.ms, curve: Curves.easeInOut)
-                     .fade(begin: 0.8, end: 0.1, duration: 600.ms),
+                    ),
                   ),
-                if (_hoverPos != null) _buildTooltip(size),
+                ValueListenableBuilder<Offset?>(
+                  valueListenable: _hoverPosNotifier,
+                  builder: (_, hoverPos, __) {
+                    if (hoverPos == null) return const SizedBox.shrink();
+                    return _buildTooltip(size, hoverPos);
+                  },
+                ),
               ],
             ),
             ),
@@ -375,13 +379,13 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
     );
   }
 
-  Widget _buildTooltip(double size) {
+  Widget _buildTooltip(double size, Offset hoverPos) {
     // Convert Offset to Complex Gamma
     final center = size / 2;
     final radius = size / 2 * 0.85; // Matches SmithChartPainter's radius factor
 
-    double dx = (_hoverPos!.dx - center) / radius;
-    double dy = (center - _hoverPos!.dy) / radius;
+    double dx = (hoverPos.dx - center) / radius;
+    double dy = (center - hoverPos.dy) / radius;
 
     if (widget.isAdmittanceView) {
       dx = -dx;
@@ -395,8 +399,8 @@ class _SmithChartWidgetState extends State<SmithChartWidget> with SingleTickerPr
     Complex z = (Complex.one + gamma) / (Complex.one - gamma);
 
     return Positioned(
-      left: _hoverPos!.dx + 10,
-      top: _hoverPos!.dy + 10,
+      left: hoverPos.dx + 10,
+      top: hoverPos.dy + 10,
       child: IgnorePointer(
         child: Container(
           padding: const EdgeInsets.all(8),
