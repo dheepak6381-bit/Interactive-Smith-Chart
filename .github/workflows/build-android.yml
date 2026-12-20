@@ -44,12 +44,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK & CMake for llama.cpp native build
+      - name: Accept Android SDK licenses & install NDK/CMake for llama.cpp
+        shell: bash
         run: |
-          sdkmanager --licenses || true
-          sdkmanager "ndk;27.1.12297006" "cmake;3.22.1"
+          set +o pipefail
+          SDK_MGR="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_MGR" --licenses > /dev/null || true
+          "$SDK_MGR" "ndk;27.1.12297006" "cmake;3.22.1"
 
       - uses: subosito/flutter-action@v2
         with:
